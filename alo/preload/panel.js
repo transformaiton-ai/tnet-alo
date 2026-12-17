@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('alo', {
   setKey: (vendor, value) => ipcRenderer.invoke('panel:set-key', { vendor, value }),
   models: () => ipcRenderer.invoke('panel:models'),
   restart: () => ipcRenderer.invoke('panel:restart'),
+  update: () => ipcRenderer.invoke('panel:update'),
+  onUpdate: (fn) => ipcRenderer.on('update', (_e, m) => fn(m)),
   claudeCheck: (model) => ipcRenderer.invoke('panel:claude-check', model),
   lessonDelete: (id) => ipcRenderer.invoke('panel:lesson-delete', id),
   lessonSave: (id, text) => ipcRenderer.invoke('panel:lesson-save', { id, text }),

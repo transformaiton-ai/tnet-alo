@@ -67,7 +67,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: transparent; over
   pointer-events: none; opacity: 0; }
 #ring circle { fill: none; stroke: var(--gold); stroke-width: 5; stroke-dasharray: 289; stroke-dashoffset: 289; stroke-linecap: round; }
 .pressing #ring { opacity: 1; }
-.pressing #ring circle { transition: stroke-dashoffset 3s linear; stroke-dashoffset: 0; }
+.pressing #ring circle { transition: stroke-dashoffset 1s linear; stroke-dashoffset: 0; }
 
 .badge { position: absolute; top: 4px; left: 6px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
   background: var(--panel); border: 1px solid rgba(25,211,245,.5); font-size: 15px; }

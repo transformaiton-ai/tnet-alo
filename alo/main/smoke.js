@@ -110,6 +110,16 @@ async function run({ windows, out, withVoice = false }) {
   } else {
     result.checks['claude plan'] = 'ok skipped (Claude Code not installed here)';
   }
+  await check('update check', async () => {
+    const { net, app } = require('electron');
+    const updater = require('./updater');
+    const f = (u, o) => net.fetch(u, o);
+    const info = await updater.check(app.getVersion(), f);
+    if (!info.release) return 'ok (no release on GitHub yet)';
+    const file = await updater.fetchInstaller(info.release, f);
+    const mb = (require('fs').statSync(file).size / 1e6).toFixed(0);
+    return `ok, this is ${app.getVersion()}, GitHub has ${info.latest}; downloaded ${mb} MB and the checksum matches`;
+  });
   if (withVoice) {
     await check('voice download', async () => { await require('./models').ensureAll(() => {}); return 'ok'; });
     await check('voice round trip', voiceRoundTrip);

@@ -32,6 +32,8 @@ Or download **Alo-Setup-x.y.z-x64.exe** from [Releases](https://github.com/trans
 
 The installer is not code-signed yet, so Windows may say **"Windows protected your PC"**. Click **More info**, then **Run anyway**.
 
+**Updates are automatic.** Every time Alo starts he checks this repository's Releases. If there is a newer Alo he says so, downloads it, checks its checksum, installs it over himself and starts again in about a minute. Your settings, lessons and voice stay. **Settings > About > Update to latest** (or right-click Alo) checks right away.
+
 ## What Alo does
 
 - **Lives on your desktop.** A small animated robot that floats above your windows, blinks, follows your mouse with his eyes, wanders, naps when you're busy, and (if you let him) does silly stuff.
@@ -41,7 +43,7 @@ The installer is not code-signed yet, so Windows may say **"Windows protected yo
 - **Always asks first.** Before Alo sends, buys, deletes, posts or submits anything, he stops and shows a Yes/No sign. No answer means No. There is no switch to turn this off.
 - **Stops the moment you want.** Press **Esc twice**, press **Ctrl+Alt+S**, or say **"Alo, stop"**. Moving your mouse while he works makes him back off.
 
-### Hold Alo for 3 seconds
+### Hold Alo for 1 second
 
 - **Train Alo.** Show Alo how you do something: do it yourself while he watches, then say **"That is how I reply to quote requests"** (or whatever it is). He writes a lesson with pictures of each step, and next time you ask, he does it your way. You can read and edit every lesson in **What Alo learned**.
 - **Take care of my emails.** Going out? Alo checks Outlook every few minutes and follows **your** email rules: move to a folder, mark as read, delete (to Deleted Items, so nothing is lost), write a reply, or unsubscribe. Replies are saved as drafts and unsubscribes are listed, and **nothing is sent until you say yes** when you're back.
@@ -67,9 +69,9 @@ Your Claude plan is planned for a later version. Keys are stored encrypted on yo
 ## What to know before you try it
 
 - **This is a first test build.** The engine (Freefall's Windows agent) is new on Windows. Expect rough edges, and start with **Watch only** until you trust it.
-- **Alo's voice and hearing** download once (about 370 MB) from the setup page.
+- **Alo's voice and hearing** download once (about 375 MB) from the setup page.
 - **Take care of my emails** works with **classic Outlook** on Windows. The new Outlook app has no way for other programs to use it yet.
-- **Coming next:** Side Desk, where Alo works on your second monitor with his own mouse and keyboard while you keep working on the first. Using your Claude plan. Mac.
+- **Coming next:** Side Desk, where Alo works on your second monitor with his own mouse and keyboard while you keep working on the first. Mac.
 
 ## Private by design
 

@@ -3,7 +3,7 @@
 // character), the panel (setup, settings, lessons, email rules), the voice
 // process, the brain and the Windows agent, and decides what each thing the
 // person says means.
-const { app, BrowserWindow, ipcMain, Menu, Tray, screen, globalShortcut, desktopCapturer, shell, utilityProcess, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, screen, globalShortcut, desktopCapturer, shell, utilityProcess, nativeImage, clipboard, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -483,7 +483,7 @@ function trainStart(name) {
 }
 
 async function trainEnd(name) {
-  if (!trainer.on) return say('I was not watching, boss. Hold me for 3 seconds and pick Train Alo.');
+  if (!trainer.on) return say('I was not watching, boss. Hold me for 1 second and pick Train Alo.');
   toOverlay('training', { on: false });
   mood('thinking');
   say('Writing it down...', { speak: false });
@@ -554,6 +554,7 @@ function contextMenu() {
     { label: 'Stay put', type: 'checkbox', checked: !s.wander, click: (i) => set({ wander: !i.checked }) },
     { label: 'Go to sleep', click: goSleep },
     { label: 'Settings', click: () => openPanel('settings') },
+    { label: 'Update to latest', click: () => updateToLatest({ auto: false }) },
     { label: 'Help', click: () => shell.openExternal('https://www.transformaiton.net/tools') },
     { label: 'transformaiton.net', click: () => shell.openExternal('https://www.transformaiton.net') },
     { label: 'Quit Alo', click: () => app.quit() },
@@ -568,6 +569,7 @@ function createTray() {
     { label: 'Show Alo', click: () => overlay && overlay.showInactive() },
     { label: 'Stop now', click: stopAll },
     { label: 'Settings', click: () => openPanel('settings') },
+    { label: 'Update to latest', click: () => updateToLatest({ auto: false }) },
     { label: 'Quit Alo', click: () => app.quit() },
   ]));
 }
@@ -730,6 +732,73 @@ ipcMain.handle('panel:copy-report', () => {
   return true;
 });
 
+// ---------------------------------------------------------------- update to latest
+// On every start Alo looks for a newer release on GitHub. If there is one he
+// says so, downloads it, checks its checksum, installs it over himself and
+// starts again. Settings > About has an "Update to latest" button too.
+const updater = require('./updater');
+let updating = false;
+const UPDATE_LINE = 'I need to update myself. Transformaiton has released a new version. I will be right back.';
+const UPDATE_SPOKEN = 'I need to update myself. Transformation has released a new version. I will be right back.';
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function updateToLatest({ auto = false } = {}) {
+  if (updating) return { state: 'updating' };
+  if (!app.isPackaged || process.platform !== 'win32') return { state: 'dev', current: VERSION, message: 'Updates work in the installed Alo on Windows.' };
+  let info;
+  try { info = await updater.check(VERSION, (u, o) => net.fetch(u, o)); } catch (e) {
+    log('update check:', e.message);
+    return { state: 'error', current: VERSION, message: `I could not reach GitHub to check for updates (${e.message}).` };
+  }
+  toPanel('update', { state: 'checked', current: VERSION, latest: info.latest, newer: info.newer });
+  if (!info.newer) {
+    log(`update: ${VERSION} is the newest (latest ${info.latest || 'none'})`);
+    if (!auto) say(`I'm the newest Alo already, version ${VERSION}.`);
+    return { state: 'latest', current: VERSION, latest: info.latest };
+  }
+  // Never in the middle of a job: wait until Alo is free.
+  for (let i = 0; i < 120 && (busy || pendingConfirm || trainer.on); i++) await sleepMs(5000);
+  updating = true;
+  log(`update: ${VERSION} -> ${info.latest} (${info.release.tag})`);
+  if (auto) for (let i = 0; i < 30 && !voiceReady; i++) await sleepMs(1000); // so he can say it out loud
+  wakeUp();
+  mood('working');
+  say(UPDATE_LINE, { spoken: UPDATE_SPOKEN, keep: true });
+  try {
+    let last = 0;
+    const file = await updater.fetchInstaller(info.release, (u, o) => net.fetch(u, o), (got, total) => {
+      const pct = total ? Math.floor((got / total) * 100) : 0;
+      if (pct >= last + 5) { last = pct; toPanel('update', { state: 'downloading', pct, latest: info.latest }); }
+    });
+    toPanel('update', { state: 'installing', latest: info.latest });
+    await sleepMs(4000); // let him finish the sentence
+    let writable = true;
+    try { const t = path.join(path.dirname(process.execPath), '.alo-write-test'); fs.writeFileSync(t, ''); fs.rmSync(t); } catch { writable = false; }
+    if (!writable) {
+      // Installed for all users (Program Files): Windows must ask for permission, so run the normal installer.
+      log('update: install folder is not writable, opening the installer');
+      say('Windows needs your OK to update me. Click Yes, then Next until it finishes.', { keep: true });
+      shell.openPath(file);
+      updating = false;
+      return { state: 'installer-opened', latest: info.latest };
+    }
+    updater.installAndRestart(file, {
+      spawn: require('child_process').spawn,
+      appExe: process.execPath,
+      quit: () => { stopEngine(); try { voice && voice.kill(); } catch {} setTimeout(() => app.quit(), 300); },
+    });
+    return { state: 'restarting', latest: info.latest };
+  } catch (e) {
+    updating = false;
+    log('update failed:', e.message);
+    mood('error');
+    say(`The update did not work: ${e.message}. I will keep using this version.`, { keep: true });
+    return { state: 'error', current: VERSION, message: e.message };
+  }
+}
+
+ipcMain.handle('panel:update', () => updateToLatest({ auto: false }));
+
 // ---------------------------------------------------------------- lifecycle
 // Test hook for the screenshot and video scripts (never set in the installed app).
 if (process.env.ALO_TEST === '1') global.aloTest = { onAgentEvent: (e) => onAgentEvent(e), say: (t) => say(t), mood: (m) => mood(m), handle: (t) => handle(t, 'typed') };
@@ -763,7 +832,9 @@ app.whenReady().then(async () => {
   if (!S().onboarded) openPanel('setup');
   await startEngine();
   // Say hello once the voice is up (it takes a few seconds to load), or after 25 s without it.
-  if (S().onboarded) setTimeout(greet, voiceReady ? 1500 : 25000);
+  if (process.argv.includes('--updated')) { greeted = true; setTimeout(() => { mood('celebrate'); say(`I'm back, boss. Now I'm version ${VERSION}.`); }, voiceReady ? 1500 : 20000); }
+  else if (S().onboarded) setTimeout(greet, voiceReady ? 1500 : 25000);
+  if (!FAKE) setTimeout(() => updateToLatest({ auto: true }).catch((e) => log('update:', e.message)), 8000);
 });
 
 app.on('second-instance', () => { if (overlay) overlay.showInactive(); openPanel('home'); });

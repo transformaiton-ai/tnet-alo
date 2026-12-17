@@ -98,7 +98,7 @@ class Trainer {
     const s = this.stopHooks();
     if (!s) throw new Error('Alo was not training');
     const title = (name || s.name || '').trim() || `lesson from ${new Date().toLocaleDateString()}`;
-    if (!s.steps.length && !s.said.length) throw new Error('I did not see you click or type anything, so there is nothing to learn yet. Hold me for 3 seconds and pick Train Alo to try again.');
+    if (!s.steps.length && !s.said.length) throw new Error('I did not see you click or type anything, so there is nothing to learn yet. Hold me for 1 second and pick Train Alo to try again.');
     const shots = s.steps.filter((x) => x.image);
     // Up to 12 pictures, spread over the whole recording.
     const pickN = Math.min(12, shots.length);

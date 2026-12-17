@@ -124,6 +124,19 @@ jobs:
           Get-Content $out
           if ($p.ExitCode -ne 0) { throw "the installed app's self-check failed (exit $($p.ExitCode))" }
 
+      - name: Update over itself the way Alo does (silent install into the same folder)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist-release -Filter 'Alo-Setup-*.exe' | Select-Object -First 1).FullName
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Alo'
+          $before = (Get-Item (Join-Path $dir 'Alo.exe')).LastWriteTimeUtc
+          $p = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "silent update install failed (exit $($p.ExitCode))" }
+          $after = Get-Item (Join-Path $dir 'Alo.exe')
+          "Alo.exe after update: $($after.VersionInfo.ProductVersion), written $($after.LastWriteTimeUtc) (before $before)"
+          $count = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Filter 'Alo*' -Directory).Count
+          if ($count -ne 1) { throw "the update made a second Alo folder" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: alo-windows-x64

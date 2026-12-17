@@ -154,6 +154,7 @@ document.querySelectorAll('.interactive').forEach((el) => {
   el.addEventListener('mouseleave', () => alo.hover(false));
 });
 
+const HOLD_MS = 1000; // press and hold Alo this long for the power menu (keep overlay.css #ring in step)
 let press = null;
 stage.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
@@ -166,7 +167,7 @@ stage.addEventListener('pointerdown', (e) => {
     stage.classList.remove('pressing');
     $('power').classList.remove('hidden');
     $('power-email').innerHTML = emailOn ? '<i>&#127968;</i>I am back' : '<i>&#9993;&#65039;</i>Take care of my emails';
-  }, 3000);
+  }, HOLD_MS);
 });
 stage.addEventListener('pointermove', (e) => {
   if (!press) return;

@@ -365,3 +365,25 @@ alo.onTestMic((r) => {
   $('test-mic-state').textContent = r.wake ? 'I caught "Hey Alo" too, so the wake word works with this mic.' : (t ? 'I did not catch "Hey Alo" at the start. Try once more, a little slower, with "Hey Alo" first.' : '');
 });
 alo.onHeard(({ text, source }) => { $('last-heard').textContent = `${source === 'voice' ? 'You said' : 'You typed'}: "${text}"`; });
+
+// ---------------------------------------------------------------- update to latest
+function updateText(m) {
+  switch (m.state) {
+    case 'checked': return m.newer ? `Version ${m.latest} is out. Getting it...` : `You have the newest Alo (${m.current}).`;
+    case 'downloading': return `Downloading version ${m.latest}: ${m.pct}%`;
+    case 'installing': return `Installing version ${m.latest}. I will close and come back in about a minute.`;
+    case 'restarting': return `Installing version ${m.latest}. I will close and come back in about a minute.`;
+    case 'installer-opened': return 'Windows needs your OK: click Yes, then Next until it finishes.';
+    case 'latest': return `You have the newest Alo (${m.current}).`;
+    case 'updating': return 'Already updating...';
+    default: return m.message || '';
+  }
+}
+$('update-now').onclick = async () => {
+  $('update-now').disabled = true;
+  $('update-state').textContent = 'Checking GitHub...';
+  const r = await alo.update();
+  $('update-state').textContent = updateText(r);
+  if (!['restarting', 'installer-opened'].includes(r.state)) $('update-now').disabled = false;
+};
+alo.onUpdate((m) => { $('update-state').textContent = updateText(m); });

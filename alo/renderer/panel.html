@@ -35,7 +35,7 @@
     <form id="try" class="try"><input id="try-input" placeholder="Try me: open Notepad and write a thank-you note"><button>Ask Alo</button></form>
     <div class="cards">
       <div class="card"><h3>Talk</h3><p>Say <b>Hey Alo</b>, then what you need. Or click Alo and just talk.</p></div>
-      <div class="card"><h3>Hold me 3 seconds</h3><p>My power menu: Train Alo, Take care of my emails, Stop and more.</p></div>
+      <div class="card"><h3>Hold me 1 second</h3><p>My power menu: Train Alo, Take care of my emails, Stop and more.</p></div>
       <div class="card"><h3>Right-click me</h3><p>How I work (Watch only or Do it), listening, my voice, settings.</p></div>
       <div class="card warn"><h3>Stop me any time</h3><p>Press <b>Esc twice</b>, press <b>Ctrl+Alt+S</b>, or say <b>"Alo, stop"</b>. If you move the mouse while I work, I back off.</p></div>
     </div>
@@ -134,7 +134,7 @@
   <!-- LESSONS -->
   <section id="lessons">
     <h1>What Alo learned</h1>
-    <p>Teach me how <b>you</b> do something: hold me for 3 seconds and pick <b>Train Alo</b>, or say "Hey Alo, let me show you". Do it once while I watch (talk me through it if you like), then say <b>"That's how I answer lead emails"</b>. I write it down here, and next time you ask, I do it your way.</p>
+    <p>Teach me how <b>you</b> do something: hold me for 1 second and pick <b>Train Alo</b>, or say "Hey Alo, let me show you". Do it once while I watch (talk me through it if you like), then say <b>"That's how I answer lead emails"</b>. I write it down here, and next time you ask, I do it your way.</p>
     <p class="small">While I watch, I take a picture of the screen after each click and when you stop typing. I never record which keys you press. Lessons and pictures stay on this PC. <a href="#" data-open="lessons">Open the folder</a></p>
     <div id="lessons-list"></div>
   </section>
@@ -142,7 +142,7 @@
   <!-- EMAIL -->
   <section id="email">
     <h1>Email rules</h1>
-    <p>Going out? Hold me for 3 seconds and pick <b>Take care of my emails</b>, or say it. I check <b>Outlook (classic)</b> every few minutes and follow these rules. When you're back, say <b>"I'm back"</b>.</p>
+    <p>Going out? Hold me for 1 second and pick <b>Take care of my emails</b>, or say it. I check <b>Outlook (classic)</b> every few minutes and follow these rules. When you're back, say <b>"I'm back"</b>.</p>
     <div class="box">
       <b>How I keep it safe</b>
       <ul class="ticks">
@@ -222,6 +222,11 @@
     <p>Alo is a free tool from <a href="#" data-open="site">Transform<span class="ai">ai</span>ton</a>. Get more free AI tools at <a href="#" data-open="tools">transformaiton.net/tools</a>.</p>
     <p>Alo is built on <b>Freefall</b>, the open-source voice and screen agent (MIT license, by the Freefall contributors), with voice from <b>sherpa-onnx</b> (Apache 2.0), Whisper and Kokoro. Alo's own code is MIT too. <a href="#" data-open="repo">See the code on GitHub</a>.</p>
     <p class="small">Version <span id="ver2"></span>. This is a test build: tell us what breaks.</p>
+    <div class="box">
+      <h3>Update to latest</h3>
+      <p class="small">Every time I start, I check GitHub for a newer Alo. If there is one, I tell you, download it, install it over myself and start again in about a minute. Your settings, lessons and voice stay. You can also check now:</p>
+      <button id="update-now">Update to latest</button> <span id="update-state" class="small"></span>
+    </div>
   </section>
 </main>
 <script src="panel.js"></script>
