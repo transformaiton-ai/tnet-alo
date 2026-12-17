@@ -26,6 +26,11 @@ if (process.env.ALO_USER_DIR) app.setPath('userData', process.env.ALO_USER_DIR);
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('net.transformaiton.alo');
 
+// One bad event must never put an error box in front of the person: log it,
+// and keep Alo alive. Settings > Copy report carries the log.
+process.on('uncaughtException', (e) => { try { log('UNCAUGHT', e && e.stack || e); } catch {} });
+process.on('unhandledRejection', (e) => { try { log('UNHANDLED', e && e.stack || e); } catch {} });
+
 // ---------------------------------------------------------------- logging
 let logStream = null;
 function log(...a) {
@@ -144,8 +149,9 @@ function say(text, { speak = true, keep = false, spoken = null } = {}) {
   toPanel('say', { text });
   if (speak && S().voiceOn && voiceReady) {
     const id = ++speakId;
-    voice.postMessage({ type: 'mute', on: true });
-    voice.postMessage({ type: 'speak', text: (spoken || text).slice(0, 400), id });
+    const words = (spoken || text).slice(0, 400);
+    voiceMute(true, 3000 + words.length * 90);
+    voiceSend({ type: 'speak', text: words, id });
   }
 }
 
@@ -164,7 +170,14 @@ async function startEngine() {
     await brain.start();
     agent = new Agent({ brainUrl: brain.url(), fake: FAKE });
     agent.on('event', onAgentEvent);
-    agent.on('exit', (code) => { log('agent exited', code); agent = null; if (busy) { busy = false; mood('error'); say(line('error') + ' The agent stopped; I restarted it.'); } });
+    const me = agent;
+    agent.on('exit', (code) => {
+      log('agent exited', code);
+      if (agent !== me) return;
+      agent = null;
+      if (busy) { busy = false; setWorking(false); mood('error'); say(`${line('error')} My hands stopped; I am restarting them.`, { speak: false }); }
+      setTimeout(() => { if (!agent && S().onboarded) startEngine(); }, 2000);
+    });
     agent.send({ cmd: 'apps', apps: apps.map((a) => ({ name: a.name, id: a.id })) });
     mood('idle');
   } catch (e) {
@@ -183,15 +196,44 @@ function stopEngine() {
   brain = null;
 }
 
+// The voice process (wake word, hearing, Alo's voice). Each process gets its
+// own handlers, so a process that was replaced and exits late can never knock
+// out the one that took its place (the v0.1.0-test crash).
+let voiceRestarts = 0;
+let unmuteTimer = null;
+function voiceSend(msg) {
+  if (!voice || !voiceReady) return false;
+  try { voice.postMessage(msg); return true; } catch (e) { log('voice send:', e.message); return false; }
+}
+function voiceMute(on, ms = 0) {
+  clearTimeout(unmuteTimer);
+  if (!voice) return;
+  try { voice.postMessage({ type: 'mute', on }); } catch {}
+  // Never stay deaf: if the speech never finishes playing, listen again anyway.
+  if (on) unmuteTimer = setTimeout(() => voiceMute(false), Math.max(4000, ms));
+}
+
 function startVoice() {
-  if (voice) { try { voice.kill(); } catch {} voice = null; voiceReady = false; }
+  if (voice) { const old = voice; voice = null; voiceReady = false; try { old.kill(); } catch {} }
   const s = S();
   const need = ['vad', 'hearing'].concat(s.wake === 'hey-alo' ? ['wake'] : []);
-  if (!need.every((m) => models.installed(m))) { log('voice: models missing'); toOverlay('voice', { ready: false }); return; }
-  voice = utilityProcess.fork(path.join(__dirname, 'voice-worker.js'), [], { serviceName: 'Alo voice' });
-  voice.on('message', onVoice);
-  voice.on('exit', (c) => { log('voice exited', c); voiceReady = false; voice = null; toOverlay('voice', { ready: false }); });
-  voice.postMessage({
+  if (!need.every((m) => models.installed(m))) { log('voice: models missing'); toOverlay('voice', { ready: false }); toPanel('voice-state', { ready: false, why: 'models' }); return; }
+  const proc = utilityProcess.fork(path.join(__dirname, 'voice-worker.js'), [], { serviceName: 'Alo voice', stdio: 'pipe' });
+  voice = proc;
+  const tag = (d) => String(d).split(/\r?\n/).filter(Boolean).forEach((l) => log('voice:', l));
+  if (proc.stdout) proc.stdout.on('data', tag);
+  if (proc.stderr) proc.stderr.on('data', tag);
+  proc.on('message', (m) => { if (voice === proc) onVoice(m); });
+  proc.on('exit', (c) => {
+    log('voice exited', c);
+    if (voice !== proc) return; // an old process: someone already replaced it
+    voice = null; voiceReady = false;
+    toOverlay('voice', { ready: false });
+    toPanel('voice-state', { ready: false, why: 'exited' });
+    if (voiceRestarts < 3) { voiceRestarts += 1; setTimeout(() => { if (!voice) startVoice(); }, 1500 * voiceRestarts); }
+    else say("My ears stopped working, boss. Open Settings and press Copy report so Transformaiton can fix it.", { speak: false, keep: true });
+  });
+  proc.postMessage({
     type: 'init',
     models: {
       wake: models.where('wake'), vad: models.where('vad'), hearing: models.where('hearing'),
@@ -205,10 +247,14 @@ function onVoice(m) {
   switch (m.type) {
     case 'ready':
       voiceReady = true;
-      log('voice ready');
+      voiceRestarts = 0;
+      if (S().onboarded) setTimeout(greet, 500);
+      log('voice ready', JSON.stringify(m.info || {}));
       toOverlay('voice', { ready: true, wake: S().wake });
+      toPanel('voice-state', { ready: true, info: m.info || {} });
       break;
-    case 'level': toOverlay('level', m.rms); break;
+    case 'level': toOverlay('level', m.rms); toPanel('level', m.rms); break;
+    case 'burst': log('voice burst:', JSON.stringify(m.text), m.wake ? '(wake)' : '(not for me)'); break;
     case 'wake':
       log('wake:', m.keyword);
       wakeUp();
@@ -217,11 +263,29 @@ function onVoice(m) {
     case 'listening': mood('listening'); break;
     case 'heard': onHeard(m.text, m.reason); break;
     case 'speech':
+      if (m.forTest) {
+        // Test sound plays in the Sound & mic page, through the speaker picked there.
+        toPanel('test-sound', { ok: Boolean(m.samples && m.samples.length), samples: m.samples, sampleRate: m.sampleRate, error: m.error || null });
+        break;
+      }
       if (m.samples && m.samples.length) toOverlay('audio', { samples: m.samples, sampleRate: m.sampleRate, id: m.id });
-      else voice && voice.postMessage({ type: 'mute', on: false });
+      else voiceMute(false);
       break;
-    case 'error': log('voice error:', m.message); break;
+    case 'transcript': log('test mic heard:', JSON.stringify(m.text)); toPanel('test-mic', { text: m.text, wake: m.wake, seconds: m.seconds, error: m.error || null }); break;
+    case 'error':
+      log('voice error:', m.message);
+      voiceMute(false);
+      if (m.forTest) toPanel('test-sound', { ok: false, error: m.message });
+      break;
   }
+}
+
+let greeted = false;
+function greet() {
+  if (greeted) return;
+  greeted = true;
+  mood('hello');
+  say(line('hello'));
 }
 
 function wakeUp() {
@@ -233,7 +297,7 @@ function onHeard(text, reason) {
   log('heard:', JSON.stringify(text), reason);
   if (trainer.on && text) trainer.said(text);
   if (!text) {
-    if (reason === 'command' && !busy) { say(line('hello')); voice && voice.postMessage({ type: 'listen', reason: 'command' }); }
+    if (reason === 'command' && !busy) { say(line('hello')); voiceSend({ type: 'listen', reason: 'command' }); }
     else if (!busy) mood('idle');
     return;
   }
@@ -246,6 +310,7 @@ async function handle(text, source) {
   const c = router.classify(text);
   log('request:', source, c.kind, JSON.stringify(text));
   toOverlay('heard', { text });
+  toPanel('heard', { text, source });
   if (pendingConfirm && (c.kind === 'yes' || c.kind === 'no')) return answerConfirm(c.kind === 'yes');
   switch (c.kind) {
     case 'empty': return;
@@ -313,7 +378,7 @@ function onAgentEvent(e) {
       mood('asking');
       toOverlay('confirm', { id: e.id, summary: e.summary, countdown: e.countdown_s });
       say(line('ask'), { spoken: `${line('ask')} ${plainSummary(e.summary)}` });
-      if (voiceReady) setTimeout(() => voice && voice.postMessage({ type: 'listen', reason: 'yesno' }), 2500);
+      setTimeout(() => voiceSend({ type: 'listen', reason: 'yesno' }), 2500);
       break;
     case 'task':
       if (e.state === 'done') finishTask(true);
@@ -556,7 +621,7 @@ ipcMain.on('overlay:drag-end', () => {
 ipcMain.on('overlay:context', () => { wakeUp(); contextMenu().popup({ window: overlay }); });
 ipcMain.on('overlay:click', () => {
   wakeUp();
-  if (voiceReady && S().wake !== 'off') { mood('listening'); voice.postMessage({ type: 'listen', reason: 'command' }); }
+  if (voiceReady && S().wake !== 'off' && voiceSend({ type: 'listen', reason: 'command' })) mood('listening');
   else toOverlay('ask', true);
 });
 ipcMain.on('overlay:power', (_e, id) => {
@@ -573,9 +638,9 @@ ipcMain.on('overlay:power', (_e, id) => {
 ipcMain.on('overlay:ask', (_e, text) => handle(String(text || ''), 'typed'));
 ipcMain.on('overlay:confirm', (_e, yes) => answerConfirm(yes));
 ipcMain.on('overlay:stop', stopAll);
-ipcMain.on('overlay:mic', (_e, samples) => { if (voice && voiceReady) voice.postMessage({ type: 'audio', samples }); });
-ipcMain.on('overlay:audio-done', () => { if (voice) voice.postMessage({ type: 'mute', on: false }); });
-ipcMain.handle('overlay:state', () => ({ voiceReady, wake: S().wake, onboarded: S().onboarded, version: VERSION, fake: FAKE }));
+ipcMain.on('overlay:mic', (_e, samples) => { voiceSend({ type: 'audio', samples }); });
+ipcMain.on('overlay:audio-done', () => voiceMute(false));
+ipcMain.handle('overlay:state', () => ({ voiceReady, wake: S().wake, onboarded: S().onboarded, version: VERSION, fake: FAKE, micId: S().micId, speakerId: S().speakerId }));
 
 ipcMain.handle('panel:get', () => ({
   settings: S(), version: VERSION, fake: FAKE, platform: process.platform,
@@ -588,7 +653,9 @@ ipcMain.handle('panel:save', async (_e, patch) => {
   const s = settingsStore.save(patch || {});
   const restart = ['brain', 'model', 'language'].some((k) => k in patch && patch[k] !== before[k]) || ('onboarded' in patch && patch.onboarded && !before.onboarded);
   if (restart) await startEngine();
-  if (['wake', 'language', 'voiceId', 'voiceSpeed'].some((k) => k in patch) && voice) voice.postMessage({ type: 'settings', settings: { wake: s.wake, language: s.language, voiceId: s.voiceId, voiceSpeed: s.voiceSpeed } });
+  if (['wake', 'language', 'voiceId', 'voiceSpeed'].some((k) => k in patch)) voiceSend({ type: 'settings', settings: { wake: s.wake, language: s.language, voiceId: s.voiceId, voiceSpeed: s.voiceSpeed } });
+  if ('micId' in patch) toOverlay('mic-device', s.micId || '');
+  if ('speakerId' in patch) toOverlay('speaker-device', s.speakerId || '');
   if ('wake' in patch && patch.wake !== before.wake) startVoice();
   return s;
 });
@@ -618,6 +685,27 @@ ipcMain.handle('panel:open', (_e, what) => {
   if (what === 'site') return shell.openExternal('https://www.transformaiton.net');
   if (what === 'repo') return shell.openExternal('https://github.com/transformaiton-ai/tnet-alo');
   return null;
+});
+function voiceStatus() {
+  if (voiceReady) return { ready: true };
+  const st = models.status();
+  const missing = Object.values(st).filter((m) => !m.ready).map((m) => m.label);
+  if (missing.length) return { ready: false, error: `Download my voice first (Set up, step 2). Missing: ${missing.join(', ')}.` };
+  if (S().wake === 'off') return { ready: false, error: 'The mic is off. Turn Listening on in Settings.' };
+  return { ready: false, error: 'My ears are starting or stopped. Wait 10 seconds and try again; if it keeps failing, press Copy report in Settings.' };
+}
+ipcMain.handle('panel:voice-state', () => voiceStatus());
+ipcMain.handle('panel:test-sound', () => {
+  const st = voiceStatus();
+  if (!st.ready) { if (!voice) startVoice(); return st; }
+  voiceSend({ type: 'speak', text: "Hi boss! It's Alo. If you can hear me, my voice works.", id: `test-${Date.now()}`, forTest: true });
+  return { ready: true, pending: true };
+});
+ipcMain.handle('panel:test-mic', (_e, samples) => {
+  const st = voiceStatus();
+  if (!st.ready) { if (!voice) startVoice(); return st; }
+  voiceSend({ type: 'transcribe', samples });
+  return { ready: true, pending: true };
 });
 ipcMain.handle('panel:copy-report', () => {
   let tail = '';
@@ -659,7 +747,8 @@ app.whenReady().then(async () => {
   globalShortcut.register('Control+Alt+S', stopAll);
   if (!S().onboarded) openPanel('setup');
   await startEngine();
-  if (S().onboarded) setTimeout(() => { mood('hello'); say(line('hello')); }, 1500);
+  // Say hello once the voice is up (it takes a few seconds to load), or after 25 s without it.
+  if (S().onboarded) setTimeout(greet, voiceReady ? 1500 : 25000);
 });
 
 app.on('second-instance', () => { if (overlay) overlay.showInactive(); openPanel('home'); });

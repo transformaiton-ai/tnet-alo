@@ -14,5 +14,9 @@ contextBridge.exposeInMainWorld('alo', {
   tryTask: (t) => ipcRenderer.invoke('panel:try', t),
   open: (w) => ipcRenderer.invoke('panel:open', w),
   copyReport: () => ipcRenderer.invoke('panel:copy-report'),
+  testSound: () => ipcRenderer.invoke('panel:test-sound'),
+  testMic: (samples) => ipcRenderer.invoke('panel:test-mic', samples),
+  voiceState: () => ipcRenderer.invoke('panel:voice-state'),
+  onTestSound: on('test-sound'), onTestMic: on('test-mic'), onVoiceState: on('voice-state'), onHeard: on('heard'),
   onSection: on('section'), onModels: on('models-progress'), onSay: on('say'), onEmailNews: on('email-news'), onSettings: on('settings'),
 });

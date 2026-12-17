@@ -216,3 +216,124 @@ $('copy-report').onclick = async () => { await alo.copyReport(); $('engine-detai
 $('open-logs').onclick = () => alo.open('logs');
 
 refresh().then(() => show((location.hash || '#home').slice(1)));
+
+// ---------------------------------------------------------------- sound & mic
+document.querySelectorAll('[data-goto]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); show(a.dataset.goto); }));
+let meter = null; // { stream, ctx }
+async function listDevices() {
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const fill = (sel, kind, current) => {
+      const opts = devs.filter((d) => d.kind === kind && d.deviceId !== 'default' && d.deviceId !== 'communications');
+      sel.innerHTML = '<option value="">Windows default</option>' + opts.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || `${kind === 'audioinput' ? 'Microphone' : 'Speaker'} ${i + 1}`)}</option>`).join('');
+      sel.value = opts.some((d) => d.deviceId === current) ? current : '';
+    };
+    fill($('mic-pick'), 'audioinput', state.settings.micId);
+    fill($('spk-pick'), 'audiooutput', state.settings.speakerId);
+  } catch (e) { $('voice-status').textContent = `I can't list your sound devices: ${e.message}`; }
+}
+function micConstraints() {
+  const id = $('mic-pick').value;
+  return { audio: { deviceId: id ? { exact: id } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+}
+async function startMeter() {
+  stopMeter();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(micConstraints());
+    const ctx = new AudioContext();
+    const an = ctx.createAnalyser();
+    an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    meter = { stream, ctx, timer: setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (const v of buf) sum += v * v;
+      const rms = Math.sqrt(sum / buf.length);
+      $('mic-level').style.width = `${Math.min(100, rms * 400)}%`;
+    }, 80) };
+    if (!$('mic-pick').options[1]) listDevices(); // labels appear once the mic is allowed
+  } catch (e) {
+    $('voice-status').textContent = `I can't open the microphone: ${e.message}. In Windows Settings > Privacy & security > Microphone, turn on "Let desktop apps access your microphone".`;
+    $('voice-status').className = 'state bad';
+  }
+}
+function stopMeter() {
+  if (!meter) return;
+  clearInterval(meter.timer);
+  meter.stream.getTracks().forEach((t) => t.stop());
+  meter.ctx.close();
+  meter = null;
+  $('mic-level').style.width = '0';
+}
+async function refreshVoiceStatus() {
+  const st = await alo.voiceState();
+  $('voice-status').textContent = st.ready ? 'My ears and voice are running.' : st.error;
+  $('voice-status').className = st.ready ? 'state ok' : 'state bad';
+  return st;
+}
+const origShow = show;
+// eslint-disable-next-line no-global-assign
+show = (section) => { origShow(section); if (section === 'sound') { refreshVoiceStatus(); listDevices().then(startMeter); } else stopMeter(); };
+document.querySelectorAll('nav a').forEach((a) => (a.onclick = () => show(a.dataset.s)));
+alo.onSection(show);
+$('mic-pick').onchange = async () => { await alo.save({ micId: $('mic-pick').value }); startMeter(); };
+$('spk-pick').onchange = () => alo.save({ speakerId: $('spk-pick').value });
+alo.onVoiceState(() => { if (location.hash === '#sound') refreshVoiceStatus(); });
+
+$('test-sound').onclick = async () => {
+  $('test-sound-state').textContent = 'Getting my voice ready...';
+  const r = await alo.testSound();
+  if (!r.ready) $('test-sound-state').textContent = r.error;
+};
+alo.onTestSound(async (r) => {
+  if (!r.ok) { $('test-sound-state').textContent = `I couldn't make a sound: ${r.error || 'unknown problem'}. Press Copy report in Settings and send it to us.`; return; }
+  try {
+    const ctx = new AudioContext();
+    const spk = $('spk-pick').value;
+    if (spk && ctx.setSinkId) await ctx.setSinkId(spk);
+    const data = r.samples instanceof Float32Array ? r.samples : new Float32Array(r.samples);
+    const buf = ctx.createBuffer(1, data.length, r.sampleRate);
+    buf.copyToChannel(data, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(ctx.destination); src.start();
+    $('test-sound-state').textContent = `Playing ${(data.length / r.sampleRate).toFixed(1)} seconds of my voice. Did you hear "Hi boss! It's Alo"? If not, pick another speaker above and try again.`;
+    src.onended = () => ctx.close();
+  } catch (e) { $('test-sound-state').textContent = `Your speaker would not play: ${e.message}`; }
+});
+
+$('test-mic').onclick = async () => {
+  const btn = $('test-mic');
+  btn.disabled = true;
+  $('test-mic-text').classList.add('hidden');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(micConstraints());
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    const worklet = `class Rec extends AudioWorkletProcessor { process(i){ const c = i[0] && i[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor('rec', Rec);`;
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: 'application/javascript' })));
+    const node = new AudioWorkletNode(ctx, 'rec');
+    const parts = [];
+    node.port.onmessage = (ev) => parts.push(ev.data);
+    ctx.createMediaStreamSource(stream).connect(node);
+    for (let s = 5; s > 0; s--) { $('test-mic-state').textContent = `Talk now... ${s}`; await new Promise((r) => setTimeout(r, 1000)); }
+    stream.getTracks().forEach((t) => t.stop());
+    await ctx.close();
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const all = new Float32Array(total);
+    let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+    let peak = 0; for (const v of all) peak = Math.max(peak, Math.abs(v));
+    if (peak < 0.01) { $('test-mic-state').textContent = 'I got silence from this mic. Pick another microphone above, or check it is not muted.'; return; }
+    $('test-mic-state').textContent = 'Listening to what you said...';
+    const r = await alo.testMic(all);
+    if (!r.ready) $('test-mic-state').textContent = r.error;
+  } catch (e) {
+    $('test-mic-state').textContent = `I can't open the microphone: ${e.message}`;
+  } finally { btn.disabled = false; }
+};
+alo.onTestMic((r) => {
+  if (r.error) { $('test-mic-state').textContent = `I couldn't understand the recording: ${r.error}`; return; }
+  const t = (r.text || '').trim();
+  $('test-mic-text').textContent = t ? `I heard: "${t}"` : 'I heard sound but no words. Speak a bit louder or closer to the mic.';
+  $('test-mic-text').classList.remove('hidden');
+  $('test-mic-state').textContent = r.wake ? 'I caught "Hey Alo" too, so the wake word works with this mic.' : (t ? 'I did not catch "Hey Alo" at the start. Try once more, a little slower, with "Hey Alo" first.' : '');
+});
+alo.onHeard(({ text, source }) => { $('last-heard').textContent = `${source === 'voice' ? 'You said' : 'You typed'}: "${text}"`; });

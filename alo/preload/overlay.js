@@ -16,5 +16,5 @@ contextBridge.exposeInMainWorld('alo', {
   state: () => ipcRenderer.invoke('overlay:state'),
   onMood: on('mood'), onSay: on('say'), onHeard: on('heard'), onConfirm: on('confirm'), onAudio: on('audio'),
   onLevel: on('level'), onVoice: on('voice'), onCursor: on('cursor'), onWalk: on('walk'), onWorking: on('working'),
-  onTraining: on('training'), onAsk: on('ask'), onEmail: on('email'),
+  onTraining: on('training'), onAsk: on('ask'), onEmail: on('email'), onMicDevice: on('mic-device'), onSpeaker: on('speaker-device'),
 });

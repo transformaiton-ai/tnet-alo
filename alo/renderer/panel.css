@@ -48,3 +48,8 @@ button.danger { background: #4a1020; border: 1px solid var(--red); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; } td, th { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
 .bar { height: 6px; background: #13203b; border-radius: 3px; overflow: hidden; margin-top: 4px; } .bar i { display: block; height: 100%; background: var(--cyan); width: 0; }
 .hidden { display: none !important; }
+
+.meter-row { display: flex; align-items: center; gap: 12px; margin: 10px 0 18px; }
+.meter { flex: 1; height: 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #46e3a0, #5ce8ff); transition: width .08s; }
+.heard-box { background: var(--panel); border: 1px solid #46e3a0; border-radius: 10px; padding: 10px 12px; font-size: 15px; }

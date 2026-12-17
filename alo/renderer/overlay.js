@@ -201,12 +201,27 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#power'
 
 // ---------------------------------------------------------------- mic (16 kHz chunks to the voice process)
 let micStarted = false;
+let micId = '';
+let speakerId = '';
+let micNow = null; // { stream, ctx }
+function stopMic() {
+  if (micNow) { try { micNow.stream.getTracks().forEach((t) => t.stop()); micNow.ctx.close(); } catch {} }
+  micNow = null;
+  micStarted = false;
+}
 async function startMic() {
   if (micStarted) return;
   micStarted = true;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: micId ? { exact: micId } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      if (!micId) throw e; // the picked mic is gone: fall back to Windows' default
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    }
     const ctx = new AudioContext({ sampleRate: 16000 });
+    micNow = { stream, ctx };
     const worklet = `class Chunker extends AudioWorkletProcessor {
       constructor(){ super(); this.buf = new Float32Array(1600); this.n = 0; }
       process(inputs){ const ch = inputs[0] && inputs[0][0]; if (!ch) return true;
@@ -231,11 +246,16 @@ alo.onVoice((v) => {
   if (v.ready && v.wake !== 'off') startMic();
 });
 alo.onLevel(() => {});
+alo.onSpeaker((id) => { speakerId = id || ''; if (playCtx && playCtx.setSinkId) playCtx.setSinkId(speakerId).catch(() => {}); });
+alo.onMicDevice((id) => { micId = id || ''; if (micStarted) { stopMic(); startMic(); } });
 
 // ---------------------------------------------------------------- Alo's voice
 let playCtx = null;
 alo.onAudio(({ samples, sampleRate }) => {
-  playCtx = playCtx || new AudioContext();
+  if (!playCtx) {
+    playCtx = new AudioContext();
+    if (speakerId && playCtx.setSinkId) playCtx.setSinkId(speakerId).catch(() => {});
+  }
   const data = samples instanceof Float32Array ? samples : new Float32Array(samples);
   const buf = playCtx.createBuffer(1, data.length, sampleRate);
   buf.copyToChannel(data, 0);
@@ -249,6 +269,8 @@ alo.onAudio(({ samples, sampleRate }) => {
 
 // ---------------------------------------------------------------- start
 alo.state().then((s) => {
+  micId = s.micId || '';
+  speakerId = s.speakerId || '';
   setMood('idle');
   if (s.voiceReady && s.wake !== 'off') startMic();
   else if (!s.voiceReady) $('mic-off').classList.remove('hidden');

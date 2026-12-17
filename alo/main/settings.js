@@ -18,6 +18,8 @@ const DEFAULTS = {
   voiceId: 6,                  // Kokoro speaker id
   voiceSpeed: 1.05,
   language: 'en',              // what you speak to Alo
+  micId: '',                   // microphone deviceId ('' = Windows default)
+  speakerId: '',               // speaker deviceId ('' = Windows default)
   hearing: 'standard',         // standard (whisper base) | better (whisper small)
   wander: true,                // Alo strolls around when idle
   sillyStuff: true,            // dances, farts, yawns

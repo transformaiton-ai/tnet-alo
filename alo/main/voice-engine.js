@@ -24,10 +24,21 @@ const WAKE_PREFIX = /^\s*(hey|hi|hello|ok|okay|yo)?[\s,.!]*(alo|allo|aloe|halo|h
 // it (maybe empty), or null when the speech does not start with it.
 const WAKE_START = /^\s*(?:(?:hey|hi|hello|ok|okay|yo|here)[\s,.!-]*(?:alo|allo|aloe|alow|a\s?low|alloh|halo|hallo|hello|lo|low)|halo|allo|aloe|alo)\b[\s,.!?-]*/i;
 
+// Whisper often hears "Hey Alo" as just "Hello". A bare greeting counts as
+// the wake word only on its own or right before a request ("Hello, open
+// Outlook"), so a "hello" in a chat or a call does not wake Alo.
+const GREETING = /^\s*(?:hey|hi|hello|hallo|hullo)\b[\s,.!?-]*/i;
+const REQUEST_START = /^(?:open|close|start|launch|go|write|reply|answer|send|draft|create|make|build|find|search|show|look|check|read|delete|move|organi[sz]e|clean|sort|enter|add|fill|type|click|play|stop|take|help|can|could|would|please|i\s+need|i\s+want|let's|let\s+us|do)\b/i;
+
 function wakeIn(text) {
   const t = String(text || '').trim();
   const m = t.match(WAKE_START);
-  return m ? t.slice(m[0].length).trim() : null;
+  if (m) return t.slice(m[0].length).trim();
+  const g = t.match(GREETING);
+  if (!g) return null;
+  const rest = t.slice(g[0].length).trim();
+  if (!rest || /^(?:boss|there|buddy)?[\s.!?]*$/i.test(rest)) return '';
+  return REQUEST_START.test(rest) ? rest : null;
 }
 
 function stripWake(text) {
@@ -172,6 +183,7 @@ class VoiceEngine {
         if (!done || len < SR * 0.4) return;           // too long to be for Alo, or a click
         const text = this.transcribe(seg);
         const rest = wakeIn(text);
+        this.emit({ type: 'burst', text, wake: rest !== null });
         if (rest === null) return;
         this.emit({ type: 'wake', keyword: 'whisper' });
         if (rest) {
@@ -233,8 +245,10 @@ class VoiceEngine {
   /** Alo's voice: returns {samples, sampleRate}. */
   speak(text) {
     if (!this.tts) return null;
-    const a = this.tts.generate({ text, sid: this.settings.voiceId ?? 6, speed: this.settings.voiceSpeed ?? 1.05 });
-    return { samples: a.samples, sampleRate: a.sampleRate };
+    const a = this.tts.generate({ text, sid: this.settings.voiceId ?? 6, speed: this.settings.voiceSpeed ?? 1.05, enableExternalBuffer: false });
+    // sherpa's buffer lives outside V8; Electron refuses to send those between
+    // processes ("External buffers are not allowed"), so hand over a copy.
+    return { samples: Float32Array.from(a.samples), sampleRate: a.sampleRate };
   }
 }
 

@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' blob:; worker-src blob:; media-src 'self' blob:">
 <title>Alo</title>
 <link rel="stylesheet" href="panel.css">
 </head>
@@ -15,6 +15,7 @@
     <a data-s="apps">My apps</a>
     <a data-s="lessons">What Alo learned</a>
     <a data-s="email">Email rules</a>
+    <a data-s="sound">Sound &amp; mic</a>
     <a data-s="settings">Settings</a>
     <a data-s="about">About</a>
   </nav>
@@ -86,6 +87,7 @@
           <option value="en">English</option><option value="auto">Any language (I guess)</option><option value="he">Hebrew</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="ru">Russian</option><option value="ar">Arabic</option><option value="pt">Portuguese</option>
         </select></label>
         <button id="models-get">Download my voice</button> <span id="models-state" class="small"></span>
+        <p class="small">When it's downloaded, check that we can hear each other: <a href="#sound" data-goto="sound">Test sound and mic</a>.</p>
       </li>
       <li>
         <h2>3. Can I use your mouse and keyboard?</h2>
@@ -148,6 +150,26 @@
   </section>
 
   <!-- SETTINGS -->
+  <section id="sound">
+    <h1>Sound &amp; mic</h1>
+    <p>Check that we can hear each other. Pick the mic and speaker you use, then press the two tests.</p>
+    <p id="voice-status" class="state"></p>
+    <div class="grid2">
+      <label>Microphone<select id="mic-pick"><option value="">Windows default</option></select></label>
+      <label>Speaker<select id="spk-pick"><option value="">Windows default</option></select></label>
+    </div>
+    <div class="meter-row"><span class="small">Mic level</span><div class="meter"><i id="mic-level"></i></div></div>
+    <div class="cards">
+      <div class="card"><h3>1. Test sound</h3><p>I say a sentence out loud.</p>
+        <button id="test-sound">Test sound</button><p id="test-sound-state" class="small"></p></div>
+      <div class="card"><h3>2. Test mic</h3><p>Press it, then say <b>"Hey Alo, open Notepad"</b>. I show what I heard.</p>
+        <button id="test-mic">Test mic</button><p id="test-mic-state" class="small"></p>
+        <p id="test-mic-text" class="heard-box hidden"></p></div>
+    </div>
+    <h2>What I heard last</h2>
+    <p id="last-heard" class="small">Nothing yet. Say "Hey Alo" and then what you need.</p>
+  </section>
+
   <section id="settings">
     <h1>Settings</h1>
     <div class="grid2">
