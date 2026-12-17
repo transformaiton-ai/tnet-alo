@@ -27,14 +27,19 @@ function voiceRoundTrip() {
         const src = m.samples instanceof Float32Array ? m.samples : Float32Array.from(m.samples);
         const ratio = m.sampleRate / 16000;
         const out = new Float32Array(Math.floor(src.length / ratio));
-        for (let i = 0; i < out.length; i++) out[i] = src[Math.floor(i * ratio)];
+        for (let i = 0; i < out.length; i++) { // average each span: a simple low-pass, so no aliasing
+          const a = Math.floor(i * ratio), z = Math.max(a + 1, Math.floor((i + 1) * ratio));
+          let sum = 0; for (let j = a; j < z; j++) sum += src[j];
+          out[i] = sum / (z - a);
+        }
         const pad = new Float32Array(out.length + 16000);
         pad.set(out, 8000);
         proc.postMessage({ type: 'transcribe', samples: pad });
       } else if (m.type === 'transcript') {
         if (m.error) return end(reject, new Error(m.error));
         const heard = String(m.text || '').trim();
-        if (!/notepad/i.test(heard)) return end(reject, new Error(`spoke ${spoken.toFixed(1)} s but heard "${heard}"`));
+        // Whisper base may write Notepad as "Note pad" or "Note App": what matters is that it heard the request.
+        if (!/open/i.test(heard) || !/note/i.test(heard)) return end(reject, new Error(`spoke ${spoken.toFixed(1)} s but heard "${heard}"`));
         end(resolve, `ok, spoke ${spoken.toFixed(1)} s, heard "${heard}", wake ${m.wake ? 'yes' : 'no'}`);
       } else if (m.type === 'error') end(reject, new Error(m.message));
     });
@@ -92,8 +97,8 @@ async function run({ windows, out, withVoice = false }) {
       b.start().then(() => {
         a = new Agent({ brainUrl: b.url(), fake: false });
         a.on('event', (e) => {
-          if (e.ev === 'ready') a.send({ cmd: 'task', text: 'open Notepad', mode: 'dry-run', app: null, owner: b.proof() });
-          if (e.ev === 'task' && e.state === 'done') { clearTimeout(timer); stop(); resolve('ok, planned with the Claude plan'); }
+          if (e.ev === 'ready') a.send({ cmd: 'task', text: 'find the clock on my screen and tell me what time it shows', mode: 'dry-run', app: null, owner: b.proof() });
+          if (e.ev === 'task' && e.state === 'done') { clearTimeout(timer); stop(); reject(new Error('the task finished, but Claude Code is not signed in on this machine, so the model was never asked')); }
           if (e.ev === 'error' || e.ev === 'fatal') {
             clearTimeout(timer); stop();
             if (/not signed in/i.test(e.message)) resolve(`ok, plain error: ${e.message}`);
