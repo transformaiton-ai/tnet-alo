@@ -1,7 +1,7 @@
 {
   "name": "tnet-alo",
   "productName": "Alo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Alo: your own AI assistant that lives on your Windows desktop, listens, and works your apps for you. Built on the open-source Freefall agent.",
   "main": "main/main.js",
   "author": "Transformaiton (https://www.transformaiton.net)",

@@ -17,6 +17,7 @@ document.querySelectorAll('nav a').forEach((a) => (a.onclick = () => show(a.data
 document.querySelectorAll('[data-open]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); alo.open(a.dataset.open); }));
 alo.onSection(show);
 
+let pickedKeep = false;
 async function refresh() {
   state = await alo.get();
   const s = state.settings;
@@ -28,7 +29,11 @@ async function refresh() {
   else { es.textContent = `My brain is not running: ${state.engine.error || 'unknown problem'}`; es.className = 'state bad'; }
   $('engine-detail').textContent = state.engine.running ? 'Brain and agent are running.' : (state.engine.error || 'Not running.');
   // setup
-  const brainChoice = s.brain === 'chatgpt' ? 'chatgpt' : s.brain === 'demo' ? 'demo' : 'key';
+  // Keep a choice the person just clicked but has not saved yet (Check / Test buttons refresh).
+  const picked = (document.querySelector('input[name=brain]:checked') || {}).value;
+  const brainChoice = pickedKeep && picked ? picked : ['claude', 'chatgpt', 'demo'].includes(s.brain) ? s.brain : 'key';
+  pickedKeep = false;
+  $('claude-model').value = s.claudeModel || 'sonnet';
   document.querySelectorAll('input[name=brain]').forEach((r) => (r.checked = r.value === brainChoice));
   brainBoxes();
   if (brainChoice === 'key') { $('key-vendor').value = s.brain; $('key-model').value = s.model || ''; }
@@ -46,6 +51,7 @@ async function refresh() {
 }
 
 function brainName(s) {
+  if (s.brain === 'claude') return `your Claude plan (${s.claudeModel || 'sonnet'})`;
   return s.brain === 'chatgpt' ? 'your ChatGPT plan' : s.brain === 'demo' ? 'demo (pretend)' : `${s.brain} ${s.model}`;
 }
 
@@ -53,6 +59,14 @@ function brainName(s) {
 function brainBoxes() {
   const v = (document.querySelector('input[name=brain]:checked') || {}).value;
   $('codex-box').classList.toggle('hidden', v !== 'chatgpt');
+  $('claude-box').classList.toggle('hidden', v !== 'claude');
+  if (v === 'claude' && state) {
+    $('claude-state').innerHTML = state.claude ? '<b class="ok">Claude Code is installed.</b> If you have not signed in yet, do steps 1, 4 and 5.' : '<b class="bad">Claude Code is not installed yet.</b> Five minutes, once:';
+  }
+  const winChatgpt = state && state.platform === 'win32';
+  $('chatgpt-tag').textContent = winChatgpt ? 'not on Windows yet' : 'no API key';
+  $('chatgpt-text').textContent = winChatgpt ? "Freefall's ChatGPT connection does not run on Windows yet. Pick My Claude plan or an API key for now." : 'Uses the free Codex app from OpenAI, signed in with your ChatGPT account.';
+  $('chatgpt-choice').querySelector('input').disabled = Boolean(winChatgpt);
   $('key-box').classList.toggle('hidden', v !== 'key');
   if (v === 'chatgpt' && state) {
     const ok = state.codex;
@@ -60,7 +74,20 @@ function brainBoxes() {
   }
 }
 document.querySelectorAll('input[name=brain]').forEach((r) => (r.onchange = brainBoxes));
-$('codex-check').onclick = refresh;
+$('codex-check').onclick = () => { pickedKeep = true; refresh(); };
+$('claude-model').onchange = () => alo.save({ claudeModel: $('claude-model').value });
+$('claude-check').onclick = async () => {
+  const el = $('claude-check-state');
+  el.textContent = 'Asking Claude a tiny question... (up to a minute)';
+  $('claude-check').disabled = true;
+  try {
+    const r = await alo.claudeCheck('haiku');
+    el.innerHTML = r.ok ? '<b class="ok">It works! Alo can think with your Claude plan.</b>' : `<b class="bad">Not yet:</b> ${esc(r.message)}`;
+  } catch (e) { el.textContent = e.message; }
+  $('claude-check').disabled = false;
+  pickedKeep = true;
+  refresh();
+};
 $('key-vendor').onchange = () => { $('key-model').placeholder = MODEL_HINTS[$('key-vendor').value]; };
 $('key-save').onclick = async () => {
   const vendor = $('key-vendor').value, value = $('key-value').value.trim(), model = $('key-model').value.trim();
@@ -99,6 +126,7 @@ $('finish').onclick = async () => {
   const v = (document.querySelector('input[name=brain]:checked') || {}).value;
   if (!v) { $('finish-state').textContent = 'Pick my brain in step 1 first.'; return; }
   const patch = { driveConsent: $('drive-consent').checked, language: $('language').value };
+  if (v === 'claude') { patch.brain = 'claude'; patch.claudeModel = $('claude-model').value; }
   if (v === 'chatgpt') patch.brain = 'chatgpt';
   if (v === 'demo') patch.brain = 'demo';
   if (v === 'key' && !['openrouter', 'anthropic', 'openai', 'gemini'].includes(state.settings.brain)) {

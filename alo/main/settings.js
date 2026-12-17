@@ -8,7 +8,8 @@ const paths = require('./paths');
 
 const DEFAULTS = {
   onboarded: false,
-  brain: 'chatgpt',            // chatgpt | openrouter | anthropic | openai | gemini | ollama | demo
+  brain: 'claude',             // claude | chatgpt | openrouter | anthropic | openai | gemini | ollama | demo
+  claudeModel: 'sonnet',       // with brain claude: sonnet | opus | haiku
   model: '',                   // e.g. anthropic/claude-haiku-5.5 for OpenRouter
   driveConsent: false,         // "Alo may use my mouse and keyboard"
   howAloWorks: 'do-it',        // watch | do-it | quiet

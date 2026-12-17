@@ -49,9 +49,27 @@
         <h2>1. Pick my brain</h2>
         <p>I think with an AI you already have. Your screen and words go only to the AI you pick, while I work on something you asked.</p>
         <div class="choices" id="brain-choices">
-          <label class="choice"><input type="radio" name="brain" value="chatgpt"><div><b>My ChatGPT plan</b> <span class="tag">recommended, no API key</span><p>Uses the free Codex app from OpenAI, signed in with your ChatGPT account.</p></div></label>
+          <label class="choice"><input type="radio" name="brain" value="claude"><div><b>My Claude plan</b> <span class="tag">recommended, no API key</span><p>Uses Claude Code from Anthropic, signed in with your Claude Pro, Max or Team account. It counts toward your plan's usage.</p></div></label>
+          <label class="choice" id="chatgpt-choice"><input type="radio" name="brain" value="chatgpt"><div><b>My ChatGPT plan</b> <span class="tag" id="chatgpt-tag">no API key</span><p id="chatgpt-text">Uses the free Codex app from OpenAI, signed in with your ChatGPT account.</p></div></label>
           <label class="choice"><input type="radio" name="brain" value="key"><div><b>An API key</b><p>OpenRouter, Anthropic (Claude), OpenAI or Google Gemini. You pay the AI company per use.</p></div></label>
           <label class="choice"><input type="radio" name="brain" value="demo"><div><b>Just looking</b><p>A pretend brain that shows what I would do. Clicks nothing, needs nothing.</p></div></label>
+        </div>
+        <div id="claude-box" class="box hidden">
+          <p id="claude-state"></p>
+          <ol class="literal" id="claude-steps">
+            <li>Press the <b>Windows key</b>, type <b>PowerShell</b>, press <b>Enter</b>.</li>
+            <li>Copy this line, paste it in PowerShell (right click pastes) and press <b>Enter</b>: <code>irm https://claude.ai/install.ps1 | iex</code><br><span class="small">It shows nothing while it downloads. Wait until you see the PowerShell prompt again.</span></li>
+            <li>Close PowerShell and open it again (Windows key, PowerShell, Enter).</li>
+            <li>Type <code>claude</code> and press <b>Enter</b>. Answer its first questions (<b>Enter</b> keeps the suggested answer). When it asks how to sign in, choose your <b>Claude account with a subscription</b>. A browser opens: sign in and allow access.</li>
+            <li>When Claude says hello in PowerShell, type <code>/exit</code> and press <b>Enter</b>. Come back here and click <b>Test my Claude plan</b>.</li>
+          </ol>
+          <p class="small">Claude Code needs a paid Claude plan (Pro, Max or Team). The free plan does not include it. <a href="#" data-open="claude-plans">See plans</a> &middot; <a href="#" data-open="claude">Install help</a></p>
+          <label>How Alo thinks<select id="claude-model">
+            <option value="sonnet">Sonnet: fast and smart (recommended)</option>
+            <option value="opus">Opus: smartest, slower, uses more of your plan</option>
+            <option value="haiku">Haiku: fastest, simple jobs</option>
+          </select></label>
+          <button id="claude-check" class="ghost">Test my Claude plan</button> <span id="claude-check-state" class="small"></span>
         </div>
         <div id="codex-box" class="box hidden">
           <p id="codex-state"></p>

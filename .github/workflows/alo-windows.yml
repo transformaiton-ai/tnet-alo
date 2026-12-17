@@ -104,7 +104,14 @@ jobs:
           cp alo/dist/Alo-Setup-*.exe dist-release/
           cd dist-release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && ls -la
 
-      - name: Install it silently and let the installed app check itself
+      - name: Install Claude Code, not signed in (to check the Claude plan brain gives plain errors)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          & "$env:USERPROFILE\.local\bin\claude.exe" --version
+
+      - name: Install it silently and let the installed app check itself (voice round trip included)
         shell: pwsh
         run: |
           $setup = (Get-ChildItem dist-release -Filter 'Alo-Setup-*.exe' | Select-Object -First 1).FullName
@@ -113,7 +120,7 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Alo.exe is not where the installer should put it: $exe" }
           $env:ALO_USER_DIR = Join-Path $env:RUNNER_TEMP 'alo-smoke'
           $out = Join-Path $env:RUNNER_TEMP 'alo-smoke.json'
-          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test', $out -Wait -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test', $out, '--with-voice' -Wait -PassThru
           Get-Content $out
           if ($p.ExitCode -ne 0) { throw "the installed app's self-check failed (exit $($p.ExitCode))" }
 

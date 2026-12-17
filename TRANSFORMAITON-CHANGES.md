@@ -21,3 +21,5 @@ Alo starts from [Freefall](https://github.com/walidboulanouar/freefall) at commi
 - `LICENSE`: adds Transformaiton's copyright line under the Freefall contributors' line.
 
 The Python brain in `src/freefall/` is unchanged.
+
+- `src/freefall/providers/claude_code.py` (new): `claude-code:` / `claude-plan:` provider that plans with the user's own Claude plan through their Claude Code CLI in print mode (no tools, no MCP, no settings files, empty temp folder, no API key in its environment). Registered in `providers/__init__.py`; listed as needing no key in `cli.py`. Tests: `tests/test_claude_code_provider.py`, `tests/claude_code_stub.py`.

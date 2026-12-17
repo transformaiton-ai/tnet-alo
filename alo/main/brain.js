@@ -18,6 +18,7 @@ const KEY_ENV = {
 function providerSpec(s) {
   const m = (s.model || '').trim();
   switch (s.brain) {
+    case 'claude': return `claude-code:${(s.claudeModel || 'sonnet').trim()}`;
     case 'chatgpt': return m ? `chatgpt:${m}` : 'chatgpt:';
     case 'demo': return 'fake:demo';
     case 'openrouter':
@@ -84,6 +85,10 @@ class Brain {
     this.port = await freePort();
     const env = { ...process.env, FREEFALL_OWNER_TOKEN: this.token, PYTHONIOENCODING: 'utf-8' };
     for (const v of Object.values(KEY_ENV)) delete env[v];
+    if (this.settings.brain === 'claude') {
+      const bin = require('./claude').findClaude();
+      if (bin) env.FREEFALL_CLAUDE_BIN = bin;
+    }
     for (const [vendor, value] of Object.entries(this.keys || {})) {
       if (KEY_ENV[vendor] && value) env[KEY_ENV[vendor]] = value;
     }

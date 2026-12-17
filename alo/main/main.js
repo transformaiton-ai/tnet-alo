@@ -165,6 +165,14 @@ async function startEngine() {
   } catch (e) { log('apps:', e.message); }
   const s = S();
   if (!s.onboarded) return;
+  if (process.platform === 'win32' && s.brain === 'chatgpt' && !FAKE) {
+    engineError = "The ChatGPT plan does not work on Windows yet. Right-click me, open Settings, go to Set up and pick My Claude plan.";
+    log('engine:', engineError);
+    mood('error');
+    say(engineError, { speak: false, keep: true });
+    startVoice();
+    return;
+  }
   try {
     brain = new Brain({ settings: FAKE ? { ...s, brain: 'demo' } : s, keys: settingsStore.readKeys(), onLog: (l) => log(l) });
     await brain.start();
@@ -416,7 +424,10 @@ function friendly(msg) {
   const m = String(msg || '');
   if (/cannot reach the brain|brain closed/.test(m)) return 'I lost my brain for a second. Try again.';
   if (/no visible window/.test(m)) return 'I cannot see that app. Open it first.';
-  return m.slice(0, 160);
+  const model = m.match(/^Model call failed \([^)]*\): (.+)$/s);
+  if (model) return model[1].slice(0, 240);
+  if (/^Model call failed/.test(m)) return 'My brain did not answer. Open Settings, Set up, and test your brain.';
+  return m.slice(0, 240);
 }
 
 function answerConfirm(yes) {
@@ -647,11 +658,12 @@ ipcMain.handle('panel:get', () => ({
   keys: Object.fromEntries(['openai', 'anthropic', 'gemini', 'openrouter'].map((k) => [k, settingsStore.hasKey(k)])),
   models: models.status(), apps, lessons: lessons.list(), email: { on: emailCare.on, report: loadReport() },
   engine: { running: Boolean(agent && brain), error: engineError }, codex: ai.codexInstalled(),
+  claude: Boolean(require('./claude').findClaude()),
 }));
 ipcMain.handle('panel:save', async (_e, patch) => {
   const before = S();
   const s = settingsStore.save(patch || {});
-  const restart = ['brain', 'model', 'language'].some((k) => k in patch && patch[k] !== before[k]) || ('onboarded' in patch && patch.onboarded && !before.onboarded);
+  const restart = ['brain', 'model', 'claudeModel', 'language'].some((k) => k in patch && patch[k] !== before[k]) || ('onboarded' in patch && patch.onboarded && !before.onboarded);
   if (restart) await startEngine();
   if (['wake', 'language', 'voiceId', 'voiceSpeed'].some((k) => k in patch)) voiceSend({ type: 'settings', settings: { wake: s.wake, language: s.language, voiceId: s.voiceId, voiceSpeed: s.voiceSpeed } });
   if ('micId' in patch) toOverlay('mic-device', s.micId || '');
@@ -667,6 +679,7 @@ ipcMain.handle('panel:models', async () => {
     return { ok: true };
   } catch (e) { return { ok: false, error: e.message }; }
 });
+ipcMain.handle('panel:claude-check', async (_e, model) => require('./claude').checkClaude(model || 'haiku'));
 ipcMain.handle('panel:restart', async () => { await startEngine(); return { running: Boolean(agent && brain), error: engineError }; });
 ipcMain.handle('panel:lesson-delete', (_e, id) => { lessons.remove(id); return lessons.list(); });
 ipcMain.handle('panel:lesson-save', (_e, { id, text }) => { lessons.save(id, text); return lessons.list(); });
@@ -681,6 +694,8 @@ ipcMain.handle('panel:open', (_e, what) => {
   if (what === 'lessons') return shell.openPath(paths.lessonsDir());
   if (what === 'codex') return shell.openExternal('https://developers.openai.com/codex/cli');
   if (what === 'node') return shell.openExternal('https://nodejs.org/en/download');
+  if (what === 'claude') return shell.openExternal('https://code.claude.com/docs/en/setup');
+  if (what === 'claude-plans') return shell.openExternal('https://claude.com/pricing');
   if (what === 'tools') return shell.openExternal('https://www.transformaiton.net/tools');
   if (what === 'site') return shell.openExternal('https://www.transformaiton.net');
   if (what === 'repo') return shell.openExternal('https://github.com/transformaiton-ai/tnet-alo');
@@ -734,7 +749,7 @@ app.whenReady().then(async () => {
       overlay.webContents.once('did-fail-load', (_e, c, d) => reject(new Error(`overlay ${d}`)));
       setTimeout(() => reject(new Error('windows did not load in 20 s')), 20000);
     });
-    const ok = await require('./smoke').run({ windows, out }).catch(() => false);
+    const ok = await require('./smoke').run({ windows, out, withVoice: process.argv.includes('--with-voice') }).catch(() => false);
     app.exit(ok ? 0 : 1);
     return;
   }

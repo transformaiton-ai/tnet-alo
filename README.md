@@ -57,7 +57,8 @@ Alo thinks with an AI you already have. You pick one in setup:
 
 | Brain | What you need | Cost |
 |---|---|---|
-| **Your ChatGPT plan** (recommended) | The free Codex app from OpenAI, signed in with your ChatGPT account. Setup shows each step. | Included in your ChatGPT plan |
+| **Your Claude plan** (recommended) | Claude Code from Anthropic, signed in with your Claude Pro, Max or Team account. Setup shows each step and has a Test button. | Counts toward your Claude plan's usage |
+| **Your ChatGPT plan** | The free Codex app from OpenAI, signed in with your ChatGPT account. Not on Windows yet: Freefall's ChatGPT connection needs a file check that Windows doesn't have. | Included in your ChatGPT plan |
 | **An API key** | A key from OpenRouter, Anthropic (Claude), OpenAI or Google Gemini | You pay the AI company per use |
 | **Just looking** | Nothing | Free. A pretend brain that shows what Alo would do and clicks nothing |
 

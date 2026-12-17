@@ -1,8 +1,8 @@
 'use strict';
 // One-off AI calls Alo makes outside a screen task: writing a lesson from a
 // training, sorting an email against your rules, drafting a reply. They use
-// the same brain you picked: your ChatGPT plan through the Codex CLI, or the
-// API key you saved. Nothing is sent anywhere else.
+// the same brain you picked: your Claude plan through Claude Code, your
+// ChatGPT plan through the Codex CLI, or the API key you saved. Nothing is sent anywhere else.
 const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -82,6 +82,7 @@ async function api(settings, keys, prompt, images) {
 /** Ask the AI. Returns text. */
 async function ask(settings, keys, prompt, images = []) {
   if (settings.brain === 'demo') return demoAnswer(prompt);
+  if (settings.brain === 'claude') return require('./claude').askClaude(prompt, { images, model: (settings.claudeModel || 'sonnet').trim() });
   if (settings.brain === 'chatgpt') return codex(prompt, images);
   return api(settings, keys, prompt, images);
 }
