@@ -137,6 +137,28 @@ jobs:
           $count = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -Filter 'Alo*' -Directory).Count
           if ($count -ne 1) { throw "the update made a second Alo folder" }
 
+      - name: Whole update the way Alo runs it (installer while Alo is closed, then Alo starts again)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist-release -Filter 'Alo-Setup-*.exe' | Select-Object -First 1).FullName
+          $tmp = Join-Path $env:RUNNER_TEMP 'alo-update-test'
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+          Copy-Item $setup $tmp
+          $installer = (Get-ChildItem $tmp -Filter 'Alo-Setup-*.exe').FullName
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Alo\Alo.exe'
+          $env:ALO_USER_DIR = Join-Path $env:RUNNER_TEMP 'alo-update-user'
+          $js = "require('./alo/main/updater').installAndRestart(process.argv[1], { spawn: require('child_process').spawn, appExe: process.argv[2], quit: () => {} })"
+          node -e $js $installer $exe
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 3
+            $p = Get-CimInstance Win32_Process -Filter "Name = 'Alo.exe'" | Where-Object { $_.CommandLine -like '*--updated*' }
+            if ($p) { $ok = $true; break }
+          }
+          Get-Process Alo -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw 'Alo did not start again after the update' }
+          'Alo installed the update silently and started again with --updated'
+
       - uses: actions/upload-artifact@v4
         with:
           name: alo-windows-x64
