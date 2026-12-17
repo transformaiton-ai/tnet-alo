@@ -7,7 +7,9 @@ name: Alo for Windows
 
 on:
   push:
-    branches: [main]
+    # main: build and check. release: build, check and publish a GitHub release
+    # named from alo/package.json (a test build is a pre-release).
+    branches: [main, release]
     tags: ['v*']
   workflow_dispatch:
 
@@ -121,10 +123,27 @@ jobs:
           path: dist-release/*
           if-no-files-found: error
 
+      - name: Name the release
+        id: rel
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release'
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="$GITHUB_REF_NAME"; else
+            VERSION=$(node -p "require('./alo/package.json').version")
+            CHANNEL=$(node -p "require('./tnet.json').channel")
+            TAG="v${VERSION}"; [ "$CHANNEL" = "stable" ] || TAG="${TAG}-${CHANNEL}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then echo "pre=true" >> "$GITHUB_OUTPUT"; else echo "pre=false" >> "$GITHUB_OUTPUT"; fi
+          echo "release $TAG"
+
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.rel.outputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Alo ${{ steps.rel.outputs.tag }}
           files: dist-release/*
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ steps.rel.outputs.pre }}
           body_path: docs/release-notes.md
