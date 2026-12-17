@@ -1,0 +1,130 @@
+# Alo for Windows: test the Windows agent, stage the engine (agent + bundled
+# brain), check it on a real Windows machine, build the installer, and publish
+# a GitHub release when a v* tag is pushed.
+# No code signing yet: Windows shows "Windows protected your PC" on install;
+# README and AGENTS.md walk people through it. Nothing here uses any key.
+name: Alo for Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  RUST_TOOLCHAIN: "1.98.1"  # the toolchain Freefall's own CI pins
+
+concurrency:
+  group: alo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: alo/package-lock.json
+
+      - name: Rust toolchain (pinned)
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Test the Windows agent with the real brain (Freefall's own tests)
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check -e ".[dev]"
+          FREEFALL_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export FREEFALL_PYTHON
+          echo "FREEFALL_PYTHON=$FREEFALL_PYTHON" >> "$GITHUB_ENV"
+          cargo test --locked --manifest-path clients/Cargo.toml -p freefall-client-core -p freefall-protocol -p freefall-windows
+
+      - name: Windows end to end on the runner's desktop (Freefall's fixture app, UI Automation, capture, hooks)
+        shell: bash
+        env:
+          FREEFALL_WINDOWS_E2E: "1"
+        run: |
+          e2e() { cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- "$@"; }
+          tests=$(e2e --list --format terse | sed -n 's/: test$//p')
+          [ -n "$tests" ] || { echo "no e2e tests listed"; exit 1; }
+          for t in $tests; do
+            echo "== $t"
+            # One retry: on GitHub's runners the screen-capture test can crash while it
+            # closes the capture (seen once, upstream code). A second failure fails the build.
+            e2e --exact "$t" --test-threads=1 --nocapture || { echo "::warning::$t failed once, retrying"; e2e --exact "$t" --test-threads=1 --nocapture; }
+          done
+
+      - name: Stage the engine (agent + bundled brain)
+        shell: pwsh
+        run: ./clients/windows/packaging/build-msi.ps1 -StageOnly -HostPython python
+
+      - name: Put the engine next to the app
+        shell: pwsh
+        run: Copy-Item -Recurse -LiteralPath clients/windows/packaging/out/stage -Destination engine
+
+      - name: Install and test the app
+        working-directory: alo
+        run: |
+          npm ci
+          npm test
+
+      - name: Smoke test on real Windows (dry run, presses nothing)
+        run: node alo/test/windows-smoke.mjs engine
+
+      - name: Build the installer
+        working-directory: alo
+        shell: bash
+        run: npx electron-builder --win nsis --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Collect the files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          cp alo/dist/Alo-Setup-*.exe dist-release/
+          cd dist-release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && ls -la
+
+      - name: Install it silently and let the installed app check itself
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist-release -Filter 'Alo-Setup-*.exe' | Select-Object -First 1).FullName
+          Start-Process -FilePath $setup -ArgumentList '/S' -Wait
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Alo\Alo.exe'
+          if (-not (Test-Path $exe)) { throw "Alo.exe is not where the installer should put it: $exe" }
+          $env:ALO_USER_DIR = Join-Path $env:RUNNER_TEMP 'alo-smoke'
+          $out = Join-Path $env:RUNNER_TEMP 'alo-smoke.json'
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test', $out -Wait -PassThru
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { throw "the installed app's self-check failed (exit $($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alo-windows-x64
+          path: dist-release/*
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-release/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          body_path: docs/release-notes.md

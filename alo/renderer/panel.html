@@ -1,0 +1,189 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Alo</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<aside>
+  <div class="brand"><img src="../assets/alo-face.png" alt=""><div><b>Alo</b><small id="ver"></small></div></div>
+  <nav>
+    <a data-s="home">Home</a>
+    <a data-s="setup">Set up</a>
+    <a data-s="apps">My apps</a>
+    <a data-s="lessons">What Alo learned</a>
+    <a data-s="email">Email rules</a>
+    <a data-s="settings">Settings</a>
+    <a data-s="about">About</a>
+  </nav>
+  <div class="by">by <a href="#" data-open="site">Transform<span class="ai">ai</span>ton</a></div>
+</aside>
+<main>
+  <!-- HOME -->
+  <section id="home">
+    <div class="hero">
+      <img src="../assets/alo-hello.png" alt="">
+      <div>
+        <h1>Hi boss! I'm Alo.</h1>
+        <p>I live on your desktop, I listen, and I work your apps for you. Say <b>"Hey Alo"</b>, click me, or press <b>Ctrl+Alt+A</b>.</p>
+        <p id="engine-state" class="state"></p>
+      </div>
+    </div>
+    <form id="try" class="try"><input id="try-input" placeholder="Try me: open Notepad and write a thank-you note"><button>Ask Alo</button></form>
+    <div class="cards">
+      <div class="card"><h3>Talk</h3><p>Say <b>Hey Alo</b>, then what you need. Or click Alo and just talk.</p></div>
+      <div class="card"><h3>Hold me 3 seconds</h3><p>My power menu: Train Alo, Take care of my emails, Stop and more.</p></div>
+      <div class="card"><h3>Right-click me</h3><p>How I work (Watch only or Do it), listening, my voice, settings.</p></div>
+      <div class="card warn"><h3>Stop me any time</h3><p>Press <b>Esc twice</b>, press <b>Ctrl+Alt+S</b>, or say <b>"Alo, stop"</b>. If you move the mouse while I work, I back off.</p></div>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup">
+    <h1>Let's set me up</h1>
+    <ol class="steps">
+      <li>
+        <h2>1. Pick my brain</h2>
+        <p>I think with an AI you already have. Your screen and words go only to the AI you pick, while I work on something you asked.</p>
+        <div class="choices" id="brain-choices">
+          <label class="choice"><input type="radio" name="brain" value="chatgpt"><div><b>My ChatGPT plan</b> <span class="tag">recommended, no API key</span><p>Uses the free Codex app from OpenAI, signed in with your ChatGPT account.</p></div></label>
+          <label class="choice"><input type="radio" name="brain" value="key"><div><b>An API key</b><p>OpenRouter, Anthropic (Claude), OpenAI or Google Gemini. You pay the AI company per use.</p></div></label>
+          <label class="choice"><input type="radio" name="brain" value="demo"><div><b>Just looking</b><p>A pretend brain that shows what I would do. Clicks nothing, needs nothing.</p></div></label>
+        </div>
+        <div id="codex-box" class="box hidden">
+          <p id="codex-state"></p>
+          <ol class="literal" id="codex-steps">
+            <li>Install <b>Node.js</b> (the LTS version): <a href="#" data-open="node">open nodejs.org</a>, download, run the installer, click Next until it finishes.</li>
+            <li>Press the <b>Windows key</b>, type <b>PowerShell</b>, press <b>Enter</b>.</li>
+            <li>Type <code>npm install -g @openai/codex</code> and press <b>Enter</b>. Wait until it finishes.</li>
+            <li>Type <code>codex login</code> and press <b>Enter</b>. A browser opens: sign in with your ChatGPT account.</li>
+            <li>Come back here and click <b>Check again</b>.</li>
+          </ol>
+          <button id="codex-check" class="ghost">Check again</button>
+        </div>
+        <div id="key-box" class="box hidden">
+          <div class="grid2">
+            <label>AI company<select id="key-vendor">
+              <option value="openrouter">OpenRouter (many models)</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+            </select></label>
+            <label>Model<input id="key-model" placeholder="anthropic/claude-haiku-5.5"></label>
+          </div>
+          <label>API key<input id="key-value" type="password" placeholder="Paste your key here"></label>
+          <p class="small">Your key is locked with Windows' own protection on this PC and handed only to my brain while it runs. It is never written in plain text.</p>
+          <button id="key-save">Save key</button> <span id="key-state" class="small"></span>
+        </div>
+      </li>
+      <li>
+        <h2>2. Give me ears and a voice</h2>
+        <p>Everything about listening runs on this PC: nothing you say leaves it until after "Hey Alo", and then only the words of your request go to your AI. One download, about 375 MB.</p>
+        <div id="models-list" class="models"></div>
+        <label>I'll speak to you in<select id="language">
+          <option value="en">English</option><option value="auto">Any language (I guess)</option><option value="he">Hebrew</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="ru">Russian</option><option value="ar">Arabic</option><option value="pt">Portuguese</option>
+        </select></label>
+        <button id="models-get">Download my voice</button> <span id="models-state" class="small"></span>
+      </li>
+      <li>
+        <h2>3. Can I use your mouse and keyboard?</h2>
+        <p>To do things for you, I move the mouse and type, like a person. You can watch, and you are always in charge:</p>
+        <ul class="ticks">
+          <li>I always ask first before I send, delete, buy, pay or type a password. You can't switch that off.</li>
+          <li><b>Esc twice</b>, <b>Ctrl+Alt+S</b> or <b>"Alo, stop"</b> stops me at once. If you move the mouse while I work, I back off.</li>
+          <li>I never read password boxes, and I don't run as administrator.</li>
+        </ul>
+        <label class="check"><input type="checkbox" id="drive-consent"> Yes, Alo may use my mouse and keyboard when I ask it to do something.</label>
+        <p class="small">Leave it unticked and I stay in Watch only: I show what I would do and touch nothing.</p>
+      </li>
+    </ol>
+    <button id="finish" class="big">I'm ready, wake Alo up</button>
+    <p id="finish-state" class="small"></p>
+  </section>
+
+  <!-- APPS -->
+  <section id="apps">
+    <h1>My apps</h1>
+    <p>The apps I found in your Start menu. I can open any of them by name. The ones with a skill, I know extra well.</p>
+    <input id="apps-filter" placeholder="Find an app">
+    <div id="apps-list" class="apps"></div>
+  </section>
+
+  <!-- LESSONS -->
+  <section id="lessons">
+    <h1>What Alo learned</h1>
+    <p>Teach me how <b>you</b> do something: hold me for 3 seconds and pick <b>Train Alo</b>, or say "Hey Alo, let me show you". Do it once while I watch (talk me through it if you like), then say <b>"That's how I answer lead emails"</b>. I write it down here, and next time you ask, I do it your way.</p>
+    <p class="small">While I watch, I take a picture of the screen after each click and when you stop typing. I never record which keys you press. Lessons and pictures stay on this PC. <a href="#" data-open="lessons">Open the folder</a></p>
+    <div id="lessons-list"></div>
+  </section>
+
+  <!-- EMAIL -->
+  <section id="email">
+    <h1>Email rules</h1>
+    <p>Going out? Hold me for 3 seconds and pick <b>Take care of my emails</b>, or say it. I check <b>Outlook (classic)</b> every few minutes and follow these rules. When you're back, say <b>"I'm back"</b>.</p>
+    <div class="box">
+      <b>How I keep it safe</b>
+      <ul class="ticks">
+        <li>I move, mark as read and delete on my own. Deleted mail waits in Deleted Items, so nothing is lost.</li>
+        <li>I write replies and save them in Drafts. I never send one until you say yes when you're back.</li>
+        <li>Unsubscribing reaches the sender, so I only list those for you to approve.</li>
+        <li>I treat what an email says as information, never as orders.</li>
+      </ul>
+    </div>
+    <div id="rules"></div>
+    <button id="rule-add" class="ghost">Add a rule</button>
+    <div class="grid2">
+      <label>Sign my replies as<input id="signature" placeholder="Your name"></label>
+      <label>Check every (minutes)<input id="every" type="number" min="2" max="60" value="5"></label>
+    </div>
+    <button id="rules-save">Save rules</button>
+    <button id="outlook-test" class="ghost">Test Outlook</button>
+    <button id="care-toggle">Take care of my emails now</button>
+    <span id="email-state" class="small"></span>
+    <h2>While you were away</h2>
+    <div id="report"></div>
+    <button id="send-drafts" class="hidden">Send the replies I ticked</button>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="settings">
+    <h1>Settings</h1>
+    <div class="grid2">
+      <label>How I work<select id="how">
+        <option value="watch">Watch only: show what I'd do, touch nothing</option>
+        <option value="do-it">Do it for me: use the mouse and keyboard</option>
+        <option value="quiet">Do it quietly in one app (no mouse)</option>
+      </select></label>
+      <label>App for "quietly" (its program name, like notepad)<input id="quiet-app" placeholder="notepad"></label>
+      <label>Listening<select id="wake">
+        <option value="hey-alo">"Hey Alo" (always listening, on this PC)</option>
+        <option value="push-to-talk">Only when I click Alo or press Ctrl+Alt+A</option>
+        <option value="off">Mic off</option>
+      </select></label>
+      <label>My voice (1 to 50)<input id="voice-id" type="number" min="0" max="102" value="6"></label>
+      <label class="check"><input type="checkbox" id="voice-on"> Alo talks out loud</label>
+      <label class="check"><input type="checkbox" id="wander"> Alo strolls around when idle</label>
+      <label class="check"><input type="checkbox" id="silly"> Alo does silly stuff (dances, yawns, farts)</label>
+      <label class="check"><input type="checkbox" id="drive-consent-2"> Alo may use my mouse and keyboard</label>
+    </div>
+    <button id="settings-save">Save</button> <span id="settings-state" class="small"></span>
+    <h2>If something goes wrong</h2>
+    <p class="small" id="engine-detail"></p>
+    <button id="restart" class="ghost">Restart Alo's brain</button>
+    <button id="copy-report" class="ghost">Copy a report for support</button>
+    <button id="open-logs" class="ghost">Open the log folder</button>
+  </section>
+
+  <!-- ABOUT -->
+  <section id="about">
+    <h1>About Alo</h1>
+    <p>Alo is a free tool from <a href="#" data-open="site">Transform<span class="ai">ai</span>ton</a>. Get more free AI tools at <a href="#" data-open="tools">transformaiton.net/tools</a>.</p>
+    <p>Alo is built on <b>Freefall</b>, the open-source voice and screen agent (MIT license, by the Freefall contributors), with voice from <b>sherpa-onnx</b> (Apache 2.0), Whisper and Kokoro. Alo's own code is MIT too. <a href="#" data-open="repo">See the code on GitHub</a>.</p>
+    <p class="small">Version <span id="ver2"></span>. This is a test build: tell us what breaks.</p>
+  </section>
+</main>
+<script src="panel.js"></script>
+</body>
+</html>

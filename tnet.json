@@ -1,0 +1,13 @@
+{
+  "id": "tnet-alo",
+  "name": "Alo",
+  "version": "0.1.0",
+  "channel": "test",
+  "help": "https://www.transformaiton.net/tools/tnet-alo",
+  "website": "https://www.transformaiton.net",
+  "upstream": "walidboulanouar/freefall",
+  "revision": "9f629e494186bab87a19731037c3d03981a15d91",
+  "license": "MIT",
+  "repo": "transformaiton-ai/tnet-alo",
+  "platforms": ["windows-x64"]
+}

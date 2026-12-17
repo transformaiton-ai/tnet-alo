@@ -1,0 +1,673 @@
+'use strict';
+// Alo: the app around the Freefall engine. It owns Alo's window (the living
+// character), the panel (setup, settings, lessons, email rules), the voice
+// process, the brain and the Windows agent, and decides what each thing the
+// person says means.
+const { app, BrowserWindow, ipcMain, Menu, Tray, screen, globalShortcut, desktopCapturer, shell, utilityProcess, nativeImage, clipboard } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const paths = require('./paths');
+const settingsStore = require('./settings');
+const { Brain } = require('./brain');
+const { Agent } = require('./agent');
+const appsMod = require('./apps');
+const models = require('./models');
+const router = require('./router');
+const lessons = require('./lessons');
+const { EmailCare, loadReport } = require('./email-care');
+const { line } = require('./lines');
+const ai = require('./ai');
+
+const FAKE = process.argv.includes('--fake');
+const VERSION = app.getVersion();
+if (process.env.ALO_USER_DIR) app.setPath('userData', process.env.ALO_USER_DIR);
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.setAppUserModelId('net.transformaiton.alo');
+
+// ---------------------------------------------------------------- logging
+let logStream = null;
+function log(...a) {
+  const lineText = `[${new Date().toISOString()}] ${a.join(' ')}`;
+  try {
+    if (!logStream) {
+      const f = path.join(paths.logsDir(), 'alo.log');
+      if (fs.existsSync(f) && fs.statSync(f).size > 5 << 20) fs.renameSync(f, f + '.old');
+      logStream = fs.createWriteStream(f, { flags: 'a' });
+    }
+    logStream.write(lineText + '\n');
+  } catch {}
+  if (!app.isPackaged) console.log(lineText);
+}
+
+// ---------------------------------------------------------------- state
+let overlay = null;
+let panel = null;
+let tray = null;
+let brain = null;
+let agent = null;
+let voice = null;
+let voiceReady = false;
+let apps = [];
+let busy = false;          // a task is running
+let lastSay = '';
+let pendingConfirm = null; // {id, summary}
+let sleeping = false;
+let lastActivity = Date.now();
+let engineError = null;
+const S = () => settingsStore.load();
+
+const trainer = new lessons.Trainer({
+  capture: captureScreen,
+  onNews: (n) => {
+    if (n.type === 'step') toOverlay('training', { on: true, steps: n.n });
+    if (n.type === 'limit') say('That is ten minutes, boss. Say "that is how I do it" to finish.');
+    if (n.type === 'error') say(n.message);
+  },
+});
+
+const emailCare = new EmailCare({
+  getSettings: S,
+  getKeys: () => settingsStore.readKeys(),
+  onNews: (n) => {
+    if (n.type === 'error') log('email care:', n.message);
+    if (n.type === 'mail') { log('email care:', n.item.action, n.item.subject || ''); toPanel('email-news', n.item); }
+  },
+});
+
+// ---------------------------------------------------------------- windows
+const OW = 400, OH = 460;
+
+function defaultPosition() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  return { x: wa.x + wa.width - OW - 12, y: wa.y + wa.height - OH };
+}
+
+function createOverlay() {
+  const pos = S().position || defaultPosition();
+  overlay = new BrowserWindow({
+    x: pos.x, y: pos.y, width: OW, height: OH,
+    transparent: true, frame: false, resizable: false, skipTaskbar: true, hasShadow: false,
+    alwaysOnTop: true, focusable: true, show: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'overlay.js'), contextIsolation: true, sandbox: false },
+  });
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.setVisibleOnAllWorkspaces(true);
+  // Alo never shows up in the screenshots the AI sees, so it never clicks Alo.
+  overlay.setContentProtection(true);
+  overlay.setIgnoreMouseEvents(true, { forward: true });
+  overlay.loadFile(path.join(__dirname, '..', 'renderer', 'overlay.html'));
+  overlay.once('ready-to-show', () => overlay.showInactive());
+  overlay.on('closed', () => { overlay = null; });
+}
+
+function openPanel(section = 'home') {
+  if (panel) {
+    panel.webContents.send('section', section);
+    panel.show();
+    panel.focus();
+    keepAloOnTop();
+    return;
+  }
+  panel = new BrowserWindow({
+    width: 960, height: 700, minWidth: 760, minHeight: 560, title: 'Alo', show: false,
+    icon: paths.assets('icon.png'), backgroundColor: '#070c17', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, '..', 'preload', 'panel.js'), contextIsolation: true, sandbox: false },
+  });
+  panel.setMenu(null);
+  panel.loadFile(path.join(__dirname, '..', 'renderer', 'panel.html'), { hash: section });
+  panel.once('ready-to-show', () => { panel.show(); keepAloOnTop(); });
+  panel.on('focus', keepAloOnTop);
+  panel.on('closed', () => { panel = null; });
+}
+
+// Alo always floats above every window, the panel included.
+function keepAloOnTop() {
+  if (!overlay || overlay.isDestroyed()) return;
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  overlay.moveTop();
+}
+
+function toOverlay(ch, data) { if (overlay && !overlay.isDestroyed()) overlay.webContents.send(ch, data); }
+function toPanel(ch, data) { if (panel && !panel.isDestroyed()) panel.webContents.send(ch, data); }
+
+function mood(m, extra = {}) { toOverlay('mood', { mood: m, ...extra }); }
+
+// ---------------------------------------------------------------- speaking
+let speakId = 0;
+function say(text, { speak = true, keep = false, spoken = null } = {}) {
+  if (!text) return;
+  lastSay = spoken || text;
+  log('alo says:', spoken || text);
+  toOverlay('say', { text, keep });
+  toPanel('say', { text });
+  if (speak && S().voiceOn && voiceReady) {
+    const id = ++speakId;
+    voice.postMessage({ type: 'mute', on: true });
+    voice.postMessage({ type: 'speak', text: (spoken || text).slice(0, 400), id });
+  }
+}
+
+// ---------------------------------------------------------------- engine
+async function startEngine() {
+  engineError = null;
+  stopEngine();
+  try {
+    apps = await appsMod.discover();
+    log(`apps found: ${apps.length}`);
+  } catch (e) { log('apps:', e.message); }
+  const s = S();
+  if (!s.onboarded) return;
+  try {
+    brain = new Brain({ settings: FAKE ? { ...s, brain: 'demo' } : s, keys: settingsStore.readKeys(), onLog: (l) => log(l) });
+    await brain.start();
+    agent = new Agent({ brainUrl: brain.url(), fake: FAKE });
+    agent.on('event', onAgentEvent);
+    agent.on('exit', (code) => { log('agent exited', code); agent = null; if (busy) { busy = false; mood('error'); say(line('error') + ' The agent stopped; I restarted it.'); } });
+    agent.send({ cmd: 'apps', apps: apps.map((a) => ({ name: a.name, id: a.id })) });
+    mood('idle');
+  } catch (e) {
+    engineError = e.message;
+    log('engine:', e.message);
+    mood('error');
+    say(`I cannot start my brain: ${e.message}`, { speak: false, keep: true });
+  }
+  startVoice();
+}
+
+function stopEngine() {
+  try { agent && agent.quit(); } catch {}
+  agent = null;
+  try { brain && brain.stop(); } catch {}
+  brain = null;
+}
+
+function startVoice() {
+  if (voice) { try { voice.kill(); } catch {} voice = null; voiceReady = false; }
+  const s = S();
+  const need = ['vad', 'hearing'].concat(s.wake === 'hey-alo' ? ['wake'] : []);
+  if (!need.every((m) => models.installed(m))) { log('voice: models missing'); toOverlay('voice', { ready: false }); return; }
+  voice = utilityProcess.fork(path.join(__dirname, 'voice-worker.js'), [], { serviceName: 'Alo voice' });
+  voice.on('message', onVoice);
+  voice.on('exit', (c) => { log('voice exited', c); voiceReady = false; voice = null; toOverlay('voice', { ready: false }); });
+  voice.postMessage({
+    type: 'init',
+    models: {
+      wake: models.where('wake'), vad: models.where('vad'), hearing: models.where('hearing'),
+      voice: models.installed('voice') ? models.where('voice') : null,
+    },
+    settings: { wake: s.wake, language: s.language, voiceId: s.voiceId, voiceSpeed: s.voiceSpeed },
+  });
+}
+
+function onVoice(m) {
+  switch (m.type) {
+    case 'ready':
+      voiceReady = true;
+      log('voice ready');
+      toOverlay('voice', { ready: true, wake: S().wake });
+      break;
+    case 'level': toOverlay('level', m.rms); break;
+    case 'wake':
+      log('wake:', m.keyword);
+      wakeUp();
+      if (!busy) { mood('listening'); }
+      break;
+    case 'listening': mood('listening'); break;
+    case 'heard': onHeard(m.text, m.reason); break;
+    case 'speech':
+      if (m.samples && m.samples.length) toOverlay('audio', { samples: m.samples, sampleRate: m.sampleRate, id: m.id });
+      else voice && voice.postMessage({ type: 'mute', on: false });
+      break;
+    case 'error': log('voice error:', m.message); break;
+  }
+}
+
+function wakeUp() {
+  lastActivity = Date.now();
+  if (sleeping) { sleeping = false; mood('idle'); }
+}
+
+function onHeard(text, reason) {
+  log('heard:', JSON.stringify(text), reason);
+  if (trainer.on && text) trainer.said(text);
+  if (!text) {
+    if (reason === 'command' && !busy) { say(line('hello')); voice && voice.postMessage({ type: 'listen', reason: 'command' }); }
+    else if (!busy) mood('idle');
+    return;
+  }
+  handle(text, 'voice');
+}
+
+// ---------------------------------------------------------------- what was said
+async function handle(text, source) {
+  wakeUp();
+  const c = router.classify(text);
+  log('request:', source, c.kind, JSON.stringify(text));
+  toOverlay('heard', { text });
+  if (pendingConfirm && (c.kind === 'yes' || c.kind === 'no')) return answerConfirm(c.kind === 'yes');
+  switch (c.kind) {
+    case 'empty': return;
+    case 'stop': return stopAll();
+    case 'yes': case 'no': return say(c.kind === 'yes' ? 'Yes to what, boss?' : 'Okay, nothing to cancel.');
+    case 'hello': mood('hello'); return say(line('hello'));
+    case 'sleep': return goSleep();
+    case 'joke': mood('celebrate'); return say(line('joke'));
+    case 'dance': mood('dance'); return say(line('dance'));
+    case 'fart': mood('fart'); return say(line('fart'));
+    case 'train-start': return trainStart(c.name);
+    case 'train-end': return trainEnd(c.name);
+    case 'email-on': return emailOn();
+    case 'email-off': return emailOff();
+    default: return runTask(c.text || text);
+  }
+}
+
+function modeNow() {
+  const s = S();
+  if (FAKE || s.brain === 'demo') return { mode: 'dry-run', app: null }; // the pretend brain only plans
+  if (s.howAloWorks === 'watch') return { mode: 'dry-run', app: null };
+  if (s.howAloWorks === 'quiet' && s.quietApp) return { mode: 'background', app: s.quietApp };
+  if (s.howAloWorks === 'do-it' && s.driveConsent) return { mode: 'drive', app: null };
+  return { mode: 'dry-run', app: null };
+}
+
+function runTask(text) {
+  if (trainer.on) { trainer.said(text); return; }
+  if (!agent || !brain) { say(engineError ? `My brain is not running: ${engineError}` : 'Finish setting me up first, boss.', { keep: true }); openPanel(engineError ? 'settings' : 'setup'); return; }
+  if (busy) { say('Still on the last one, boss. Say stop to cancel it.'); return; }
+  const lesson = lessons.match(text);
+  const m = modeNow();
+  const full = lessons.withLesson(text, lesson);
+  busy = true;
+  mood('thinking');
+  say(lesson ? `${line('onIt')} I will do it the way you showed me.` : line('onIt'));
+  if (m.mode === 'drive') setWorking(true);
+  log('task:', m.mode, m.app || '', lesson ? `lesson ${lesson.id}` : '', JSON.stringify(text));
+  agent.send({ cmd: 'task', text: full, mode: m.mode, app: m.app, owner: brain.proof() });
+  if (m.mode === 'dry-run' && S().howAloWorks !== 'watch') say('I am in Watch only mode until you allow me to use the mouse and keyboard in Settings.', { speak: false });
+}
+
+function setWorking(on) {
+  // While Alo drives the mouse, its window lets every click through, so it can
+  // never get in the way. Esc twice or Ctrl+Alt+S still stop it.
+  if (!overlay) return;
+  if (on) overlay.setIgnoreMouseEvents(true);
+  else overlay.setIgnoreMouseEvents(true, { forward: true });
+  toOverlay('working', { on });
+}
+
+function onAgentEvent(e) {
+  if (e.ev !== 'log') log('agent:', JSON.stringify(e));
+  switch (e.ev) {
+    case 'label':
+      if (e.label === 'Thinking') mood('thinking');
+      else if (e.label === 'Working') mood('working');
+      else if (e.label === 'Waiting for you') mood('asking');
+      break;
+    case 'say': say(e.text); break;
+    case 'confirm':
+      pendingConfirm = { id: e.id, summary: e.summary };
+      setWorking(false);
+      mood('asking');
+      toOverlay('confirm', { id: e.id, summary: e.summary, countdown: e.countdown_s });
+      say(line('ask'), { spoken: `${line('ask')} ${plainSummary(e.summary)}` });
+      if (voiceReady) setTimeout(() => voice && voice.postMessage({ type: 'listen', reason: 'yesno' }), 2500);
+      break;
+    case 'task':
+      if (e.state === 'done') finishTask(true);
+      else if (e.state === 'stopped') finishTask(false);
+      break;
+    case 'stopped':
+      busy = false; pendingConfirm = null; setWorking(false);
+      mood('idle'); toOverlay('confirm', null);
+      say(line('stopped'));
+      break;
+    case 'error':
+      log('agent error:', e.code, e.message);
+      if (busy) { busy = false; setWorking(false); mood('error'); say(`${line('error')} ${friendly(e.message)}`, { keep: true }); }
+      break;
+    case 'fatal':
+      engineError = e.message; mood('error'); say(`I cannot work on this PC yet: ${e.message}`, { keep: true });
+      break;
+  }
+}
+
+function finishTask(ok) {
+  busy = false;
+  pendingConfirm = null;
+  setWorking(false);
+  toOverlay('confirm', null);
+  mood(ok ? 'celebrate' : 'idle');
+  say(ok ? line('done') : 'I stopped that task, boss.');
+}
+
+function plainSummary(s) {
+  return String(s || '').replace(/^press /, 'press ').replace(/ \(the focused element is unknown\)/, '');
+}
+
+function friendly(msg) {
+  const m = String(msg || '');
+  if (/cannot reach the brain|brain closed/.test(m)) return 'I lost my brain for a second. Try again.';
+  if (/no visible window/.test(m)) return 'I cannot see that app. Open it first.';
+  return m.slice(0, 160);
+}
+
+function answerConfirm(yes) {
+  if (!pendingConfirm || !agent) return;
+  log('confirm', pendingConfirm.id, yes ? 'YES' : 'NO');
+  agent.send({ cmd: 'confirm', id: pendingConfirm.id, approved: Boolean(yes) });
+  pendingConfirm = null;
+  toOverlay('confirm', null);
+  if (yes) { mood('working'); if (modeNow().mode === 'drive') setWorking(true); say('Doing it.', { speak: false }); }
+  else say('Okay, I will not do that.');
+}
+
+function stopAll() {
+  log('STOP');
+  if (agent) agent.stop();
+  busy = false;
+  pendingConfirm = null;
+  setWorking(false);
+  toOverlay('confirm', null);
+  if (trainer.on) { trainer.cancel(); toOverlay('training', { on: false }); }
+  mood('idle');
+  say(line('stopped'));
+}
+
+function goSleep() {
+  sleeping = true;
+  mood('sleeping');
+  say(line('sleep'));
+}
+
+// ---------------------------------------------------------------- Train Alo
+async function captureScreen(point) {
+  const d = point ? screen.getDisplayNearestPoint(point) : screen.getPrimaryDisplay();
+  const scale = Math.min(1, 1600 / (d.size.width * d.scaleFactor));
+  const size = { width: Math.round(d.size.width * d.scaleFactor * scale), height: Math.round(d.size.height * d.scaleFactor * scale) };
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+  const src = sources.find((s) => String(s.display_id) === String(d.id)) || sources[0];
+  if (!src) return null;
+  // uiohook reports physical pixels; the picture is scaled by `scale`.
+  return {
+    jpeg: src.thumbnail.toJPEG(72), width: size.width, height: size.height,
+    origin: { x: d.bounds.x * d.scaleFactor, y: d.bounds.y * d.scaleFactor },
+    scale,
+  };
+}
+
+function trainStart(name) {
+  if (busy) return say('Let me finish this task first, boss.');
+  trainer.start(name);
+  mood('watching');
+  toOverlay('training', { on: true, steps: 0, name });
+  say(line('trainStart'));
+}
+
+async function trainEnd(name) {
+  if (!trainer.on) return say('I was not watching, boss. Hold me for 3 seconds and pick Train Alo.');
+  toOverlay('training', { on: false });
+  mood('thinking');
+  say('Writing it down...', { speak: false });
+  try {
+    const r = await trainer.finish(name, S(), settingsStore.readKeys());
+    mood('celebrate');
+    say(`${line('trainDone')} I saved "${r.title}". Next time just ask.`);
+    openPanel('lessons');
+  } catch (e) {
+    mood('error');
+    say(`I could not save that lesson: ${e.message}`, { keep: true });
+  }
+}
+
+// ---------------------------------------------------------------- email care
+function emailOn() {
+  try {
+    emailCare.start();
+    mood('celebrate');
+    say(line('emailOn'));
+    toOverlay('email', { on: true });
+  } catch (e) {
+    say(e.message, { keep: true });
+    openPanel('email');
+  }
+}
+
+function emailOff() {
+  if (!emailCare.on) return say('I was not watching your emails, boss.');
+  const report = emailCare.stop();
+  toOverlay('email', { on: false });
+  const n = (k) => report.items.filter((i) => i.action === k).length;
+  const drafts = report.items.filter((i) => i.status === 'needs-yes' && i.draftId).length;
+  say(`${line('emailBack')} ${report.items.length} new emails: ${n('move')} moved, ${n('delete')} in Deleted Items, ${drafts} replies waiting for your yes.`);
+  openPanel('email');
+}
+
+// ---------------------------------------------------------------- menus
+function contextMenu() {
+  const s = S();
+  const set = (patch) => { settingsStore.save(patch); toPanel('settings', S()); };
+  return Menu.buildFromTemplate([
+    { label: 'Ask Alo...', click: () => toOverlay('ask', true) },
+    { label: 'Stop now  (Esc twice)', click: stopAll },
+    { type: 'separator' },
+    { label: 'How Alo works', submenu: [
+      { label: 'Watch only (shows what it would do)', type: 'radio', checked: s.howAloWorks === 'watch', click: () => set({ howAloWorks: 'watch' }) },
+      { label: 'Do it for me (uses your mouse)', type: 'radio', checked: s.howAloWorks === 'do-it', click: () => { if (!S().driveConsent) openPanel('setup'); else set({ howAloWorks: 'do-it' }); } },
+      { label: 'Do it quietly in one app...', type: 'radio', checked: s.howAloWorks === 'quiet', click: () => openPanel('settings') },
+    ] },
+    { label: 'Where Alo works', submenu: [
+      { label: 'This screen', type: 'radio', checked: true },
+      { label: 'Monitor 2 (Side Desk) — coming in 0.2', enabled: false },
+    ] },
+    { label: 'Listening', submenu: [
+      { label: 'Hey Alo', type: 'radio', checked: s.wake === 'hey-alo', click: () => { set({ wake: 'hey-alo' }); startVoice(); } },
+      { label: 'Only when I click Alo or press Ctrl+Alt+A', type: 'radio', checked: s.wake === 'push-to-talk', click: () => { set({ wake: 'push-to-talk' }); startVoice(); } },
+      { label: 'Mic off', type: 'radio', checked: s.wake === 'off', click: () => { set({ wake: 'off' }); startVoice(); } },
+    ] },
+    { label: "Alo's voice", type: 'checkbox', checked: s.voiceOn, click: (i) => set({ voiceOn: i.checked }) },
+    { type: 'separator' },
+    { label: 'Train Alo', click: () => trainStart('') },
+    { label: emailCare.on ? "I'm back (stop email care)" : 'Take care of my emails', click: () => (emailCare.on ? emailOff() : emailOn()) },
+    { label: 'My apps', click: () => openPanel('apps') },
+    { label: 'What Alo learned', click: () => openPanel('lessons') },
+    { label: 'Email rules', click: () => openPanel('email') },
+    { type: 'separator' },
+    { label: 'Stay put', type: 'checkbox', checked: !s.wander, click: (i) => set({ wander: !i.checked }) },
+    { label: 'Go to sleep', click: goSleep },
+    { label: 'Settings', click: () => openPanel('settings') },
+    { label: 'Help', click: () => shell.openExternal('https://www.transformaiton.net/tools') },
+    { label: 'transformaiton.net', click: () => shell.openExternal('https://www.transformaiton.net') },
+    { label: 'Quit Alo', click: () => app.quit() },
+  ]);
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(paths.assets('icon.png')).resize({ width: 16, height: 16 }));
+  tray.setToolTip('Alo');
+  tray.on('click', () => { if (overlay) overlay.showInactive(); });
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show Alo', click: () => overlay && overlay.showInactive() },
+    { label: 'Stop now', click: stopAll },
+    { label: 'Settings', click: () => openPanel('settings') },
+    { label: 'Quit Alo', click: () => app.quit() },
+  ]));
+}
+
+// ---------------------------------------------------------------- living
+let wanderTimer = null;
+function scheduleWander() {
+  clearTimeout(wanderTimer);
+  wanderTimer = setTimeout(() => { wander(); scheduleWander(); }, 25000 + Math.random() * 45000);
+}
+
+function wander() {
+  const s = S();
+  if (!overlay || busy || sleeping || pendingConfirm || trainer.on) return;
+  if (Date.now() - lastActivity > 15 * 60000) return goSleep();
+  if (s.sillyStuff && Math.random() < 0.25) {
+    const gag = ['dance', 'yawn', 'fart', 'wave'][Math.floor(Math.random() * 4)];
+    return mood(gag, { quiet: true });
+  }
+  if (!s.wander) return;
+  const [x, y] = overlay.getPosition();
+  const wa = screen.getDisplayNearestPoint({ x, y }).workArea;
+  const dx = (Math.random() < 0.5 ? -1 : 1) * (80 + Math.random() * 220);
+  const tx = Math.max(wa.x, Math.min(wa.x + wa.width - OW, x + dx));
+  toOverlay('walk', { dir: tx < x ? 'left' : 'right' });
+  const steps = 60;
+  let i = 0;
+  const t = setInterval(() => {
+    if (!overlay || busy) return clearInterval(t);
+    i++;
+    overlay.setPosition(Math.round(x + (tx - x) * (i / steps)), y);
+    if (i >= steps) { clearInterval(t); toOverlay('walk', null); settingsStore.save({ position: { x: tx, y } }); }
+  }, 30);
+}
+
+let eyesTimer = null;
+function followCursor() {
+  clearInterval(eyesTimer);
+  eyesTimer = setInterval(() => {
+    if (!overlay) return;
+    const p = screen.getCursorScreenPoint();
+    const [x, y] = overlay.getPosition();
+    toOverlay('cursor', { dx: p.x - (x + OW - 110), dy: p.y - (y + OH - 150) });
+  }, 120);
+}
+
+// ---------------------------------------------------------------- IPC
+ipcMain.on('overlay:hover', (_e, on) => {
+  if (!overlay || busy && modeNow().mode === 'drive') return;
+  overlay.setIgnoreMouseEvents(!on, { forward: true });
+});
+ipcMain.on('overlay:drag', (_e, { dx, dy }) => {
+  if (!overlay) return;
+  const [x, y] = overlay.getPosition();
+  overlay.setPosition(Math.round(x + dx), Math.round(y + dy));
+});
+ipcMain.on('overlay:drag-end', () => {
+  if (!overlay) return;
+  const [x, y] = overlay.getPosition();
+  settingsStore.save({ position: { x, y } });
+});
+ipcMain.on('overlay:context', () => { wakeUp(); contextMenu().popup({ window: overlay }); });
+ipcMain.on('overlay:click', () => {
+  wakeUp();
+  if (voiceReady && S().wake !== 'off') { mood('listening'); voice.postMessage({ type: 'listen', reason: 'command' }); }
+  else toOverlay('ask', true);
+});
+ipcMain.on('overlay:power', (_e, id) => {
+  wakeUp();
+  const actions = {
+    train: () => trainStart(''), email: () => (emailCare.on ? emailOff() : emailOn()), stop: stopAll,
+    watch: () => { settingsStore.save({ howAloWorks: 'watch' }); say('Watch only. I will show you, not touch.'); },
+    doit: () => { if (!S().driveConsent) openPanel('setup'); else { settingsStore.save({ howAloWorks: 'do-it' }); say('Do it mode. I will use the mouse when you ask.'); } },
+    dance: () => handle('dance', 'menu'), sleep: goSleep, settings: () => openPanel('settings'), lessons: () => openPanel('lessons'),
+    trainEnd: () => trainEnd(''),
+  };
+  (actions[id] || (() => {}))();
+});
+ipcMain.on('overlay:ask', (_e, text) => handle(String(text || ''), 'typed'));
+ipcMain.on('overlay:confirm', (_e, yes) => answerConfirm(yes));
+ipcMain.on('overlay:stop', stopAll);
+ipcMain.on('overlay:mic', (_e, samples) => { if (voice && voiceReady) voice.postMessage({ type: 'audio', samples }); });
+ipcMain.on('overlay:audio-done', () => { if (voice) voice.postMessage({ type: 'mute', on: false }); });
+ipcMain.handle('overlay:state', () => ({ voiceReady, wake: S().wake, onboarded: S().onboarded, version: VERSION, fake: FAKE }));
+
+ipcMain.handle('panel:get', () => ({
+  settings: S(), version: VERSION, fake: FAKE, platform: process.platform,
+  keys: Object.fromEntries(['openai', 'anthropic', 'gemini', 'openrouter'].map((k) => [k, settingsStore.hasKey(k)])),
+  models: models.status(), apps, lessons: lessons.list(), email: { on: emailCare.on, report: loadReport() },
+  engine: { running: Boolean(agent && brain), error: engineError }, codex: ai.codexInstalled(),
+}));
+ipcMain.handle('panel:save', async (_e, patch) => {
+  const before = S();
+  const s = settingsStore.save(patch || {});
+  const restart = ['brain', 'model', 'language'].some((k) => k in patch && patch[k] !== before[k]) || ('onboarded' in patch && patch.onboarded && !before.onboarded);
+  if (restart) await startEngine();
+  if (['wake', 'language', 'voiceId', 'voiceSpeed'].some((k) => k in patch) && voice) voice.postMessage({ type: 'settings', settings: { wake: s.wake, language: s.language, voiceId: s.voiceId, voiceSpeed: s.voiceSpeed } });
+  if ('wake' in patch && patch.wake !== before.wake) startVoice();
+  return s;
+});
+ipcMain.handle('panel:set-key', async (_e, { vendor, value }) => { settingsStore.setKey(vendor, value); if (S().onboarded) await startEngine(); return true; });
+ipcMain.handle('panel:models', async () => {
+  try {
+    await models.ensureAll((p) => toPanel('models-progress', p));
+    startVoice();
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('panel:restart', async () => { await startEngine(); return { running: Boolean(agent && brain), error: engineError }; });
+ipcMain.handle('panel:lesson-delete', (_e, id) => { lessons.remove(id); return lessons.list(); });
+ipcMain.handle('panel:lesson-save', (_e, { id, text }) => { lessons.save(id, text); return lessons.list(); });
+ipcMain.handle('panel:email-send', async (_e, ids) => {
+  const sent = await emailCare.sendDrafts(ids || []);
+  return { sent: sent.length, report: loadReport() };
+});
+ipcMain.handle('panel:email-test', async () => require('./outlook').call({ op: 'ping' }));
+ipcMain.handle('panel:try', (_e, text) => { handle(String(text || ''), 'panel'); return true; });
+ipcMain.handle('panel:open', (_e, what) => {
+  if (what === 'logs') return shell.openPath(paths.logsDir());
+  if (what === 'lessons') return shell.openPath(paths.lessonsDir());
+  if (what === 'codex') return shell.openExternal('https://developers.openai.com/codex/cli');
+  if (what === 'node') return shell.openExternal('https://nodejs.org/en/download');
+  if (what === 'tools') return shell.openExternal('https://www.transformaiton.net/tools');
+  if (what === 'site') return shell.openExternal('https://www.transformaiton.net');
+  if (what === 'repo') return shell.openExternal('https://github.com/transformaiton-ai/tnet-alo');
+  return null;
+});
+ipcMain.handle('panel:copy-report', () => {
+  let tail = '';
+  try { tail = fs.readFileSync(path.join(paths.logsDir(), 'alo.log'), 'utf8').split('\n').slice(-200).join('\n'); } catch {}
+  const s = { ...S(), emailRules: `${(S().emailRules || []).length} rules` };
+  clipboard.writeText(`Alo ${VERSION} on ${process.platform} ${process.getSystemVersion()}\nsettings: ${JSON.stringify(s)}\nmodels: ${JSON.stringify(models.status())}\n\n${tail}`);
+  return true;
+});
+
+// ---------------------------------------------------------------- lifecycle
+// Test hook for the screenshot and video scripts (never set in the installed app).
+if (process.env.ALO_TEST === '1') global.aloTest = { onAgentEvent: (e) => onAgentEvent(e), say: (t) => say(t), mood: (m) => mood(m), handle: (t) => handle(t, 'typed') };
+
+const SMOKE = process.argv.indexOf('--smoke-test');
+
+app.whenReady().then(async () => {
+  if (SMOKE >= 0) {
+    const out = process.argv[SMOKE + 1] || path.join(paths.logsDir(), 'smoke.json');
+    const windows = () => new Promise((resolve, reject) => {
+      createOverlay();
+      openPanel('setup');
+      let n = 0;
+      const done = () => { if (++n === 2) resolve('ok'); };
+      overlay.webContents.once('did-finish-load', done);
+      panel.webContents.once('did-finish-load', done);
+      overlay.webContents.once('did-fail-load', (_e, c, d) => reject(new Error(`overlay ${d}`)));
+      setTimeout(() => reject(new Error('windows did not load in 20 s')), 20000);
+    });
+    const ok = await require('./smoke').run({ windows, out }).catch(() => false);
+    app.exit(ok ? 0 : 1);
+    return;
+  }
+  log(`Alo ${VERSION} starting${FAKE ? ' (fake)' : ''}`);
+  createOverlay();
+  createTray();
+  scheduleWander();
+  followCursor();
+  globalShortcut.register('Control+Alt+A', () => ipcMain.emit('overlay:click'));
+  globalShortcut.register('Control+Alt+S', stopAll);
+  if (!S().onboarded) openPanel('setup');
+  await startEngine();
+  if (S().onboarded) setTimeout(() => { mood('hello'); say(line('hello')); }, 1500);
+});
+
+app.on('second-instance', () => { if (overlay) overlay.showInactive(); openPanel('home'); });
+app.on('window-all-closed', (e) => e.preventDefault && e.preventDefault());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  try { emailCare.stop(); } catch {}
+  try { trainer.cancel(); } catch {}
+  stopEngine();
+  try { voice && voice.kill(); } catch {}
+});

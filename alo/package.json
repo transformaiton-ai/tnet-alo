@@ -1,0 +1,80 @@
+{
+  "name": "tnet-alo",
+  "productName": "Alo",
+  "version": "0.1.0",
+  "description": "Alo: your own AI assistant that lives on your Windows desktop, listens, and works your apps for you. Built on the open-source Freefall agent.",
+  "main": "main/main.js",
+  "author": "Transformaiton (https://www.transformaiton.net)",
+  "license": "MIT",
+  "homepage": "https://www.transformaiton.net/tools",
+  "repository": "https://github.com/transformaiton-ai/tnet-alo",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "start:fake": "electron . --fake",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "1.13.8",
+    "uiohook-napi": "1.5.5"
+  },
+  "devDependencies": {
+    "electron": "45.8.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "net.transformaiton.alo",
+    "productName": "Alo",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**",
+      "node_modules/uiohook-napi/**",
+      "main/outlook.ps1",
+      "main/apps.ps1"
+    ],
+    "files": [
+      "package.json",
+      "main/**/*",
+      "preload/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "!test/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../engine",
+        "to": "engine",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "Alo-Setup-${version}-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Alo",
+      "license": "../LICENSE"
+    },
+    "electronLanguages": [
+      "en",
+      "en-US"
+    ],
+    "npmRebuild": false
+  }
+}

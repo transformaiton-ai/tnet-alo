@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' blob:; worker-src blob:; media-src 'self' blob:">
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <div id="bubble" class="hidden interactive">
+    <div id="heard" class="heard hidden"></div>
+    <div id="text"></div>
+    <div id="confirm" class="confirm hidden">
+      <div class="sign-title">Can I do this, boss?</div>
+      <div id="confirm-what" class="sign-what"></div>
+      <div class="sign-buttons">
+        <button id="yes" class="yes">Yes</button>
+        <button id="no" class="no">No <span id="countdown"></span></button>
+      </div>
+      <div class="sign-hint">Or just say yes or no.</div>
+    </div>
+    <div id="working" class="banner hidden">
+      <span>Working on it. <b>Esc twice</b> or <b>Ctrl+Alt+S</b> stops me.</span>
+    </div>
+    <div id="training" class="banner training hidden">
+      <span>I am watching and learning. <b id="steps">0</b> steps.</span>
+      <div class="row"><button id="train-done">That is how I do it</button><button id="train-cancel" class="ghost">Cancel</button></div>
+    </div>
+    <form id="ask" class="ask hidden">
+      <input id="ask-input" placeholder="Tell Alo what to do..." autocomplete="off">
+      <button type="submit">Go</button>
+    </form>
+    <div class="tools"><button id="stop" class="stop hidden" title="Stop now">Stop</button></div>
+  </div>
+
+  <div id="power" class="power hidden interactive">
+    <button data-id="train"><i>&#127891;</i>Train Alo</button>
+    <button data-id="email" id="power-email"><i>&#9993;&#65039;</i>Take care of my emails</button>
+    <button data-id="doit"><i>&#128433;&#65039;</i>Do it for me</button>
+    <button data-id="watch"><i>&#128064;</i>Watch only</button>
+    <button data-id="lessons"><i>&#128218;</i>What I learned</button>
+    <button data-id="dance"><i>&#128131;</i>Dance</button>
+    <button data-id="sleep"><i>&#128564;</i>Sleep</button>
+    <button data-id="settings"><i>&#9881;&#65039;</i>Settings</button>
+    <button data-id="stop" class="danger"><i>&#9995;</i>Stop</button>
+  </div>
+
+  <div id="stage" class="interactive">
+    <svg id="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/></svg>
+    <div id="rings" class="rings"><i></i><i></i><i></i></div>
+    <div id="alo" class="mood-idle">
+      <img id="pose" src="../assets/alo-blank.png" draggable="false" alt="Alo">
+      <svg id="face" viewBox="0 0 493 629">
+        <defs>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <g id="eyes" filter="url(#glow)">
+          <rect id="eyeL" x="160" y="222" width="38" height="62" rx="19"/>
+          <rect id="eyeR" x="250" y="222" width="38" height="62" rx="19"/>
+          <path id="happyL" d="M158 262 q21 -30 42 0" class="arc hidden"/>
+          <path id="happyR" d="M248 262 q21 -30 42 0" class="arc hidden"/>
+        </g>
+        <path id="mouth" d="M200 308 q24 18 48 0" class="mouth" filter="url(#glow)"/>
+      </svg>
+      <div id="fx"></div>
+    </div>
+    <div id="email-badge" class="badge hidden" title="Taking care of your emails">&#9993;&#65039;</div>
+    <div id="mic-off" class="badge mic hidden" title="Voice is not set up yet"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path d="M4 4l16 16" stroke="#ff5b78"/></svg></div>
+  </div>
+  <script src="overlay.js"></script>
+</body>
+</html>
